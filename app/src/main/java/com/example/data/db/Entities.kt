@@ -114,6 +114,7 @@ data class MerchantRuleEntity(
     val matchPattern: String,
     val canonicalMerchantName: String? = null,
     val sourceConstraint: String? = null,
+    val transactionType: String? = null,
     val categoryId: String? = null,
     val subcategoryId: String? = null,
     val merchantType: String? = null,

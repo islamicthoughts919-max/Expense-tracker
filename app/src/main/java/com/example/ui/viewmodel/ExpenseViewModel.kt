@@ -353,6 +353,37 @@ class ExpenseViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
+    fun applyCategoryToTransactions(
+        transactionIds: List<String>,
+        type: TransactionType,
+        categoryId: String?,
+        subcategoryId: String?,
+        saveRule: Boolean,
+        rulePattern: String,
+        canonicalMerchantName: String? = null,
+        onDone: () -> Unit = {}
+    ) {
+        viewModelScope.launch {
+            val count = repo.bulkApplyCategoryAndRule(
+                transactionIds = transactionIds,
+                type = type,
+                categoryId = categoryId,
+                subcategoryId = subcategoryId,
+                saveRule = saveRule,
+                rulePattern = rulePattern,
+                canonicalMerchantName = canonicalMerchantName
+            )
+            val msg = when {
+                count > 1 && saveRule -> "Updated $count similar transactions & remembered rule"
+                count > 1 -> "Updated $count transactions"
+                saveRule -> "Categorized & remembered for future"
+                else -> "Categorized"
+            }
+            _events.emit(SnackbarEvent.Message(msg))
+            onDone()
+        }
+    }
+
     fun revertField(txnId: String, fieldName: String) {
         viewModelScope.launch {
             repo.revertFieldToDetected(txnId, fieldName)

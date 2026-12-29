@@ -295,8 +295,8 @@ object AnalyticsEngine {
                 val cat = catMap[catId]
                 CategoryBreakdownItem(
                     categoryId = catId,
-                    categoryName = cat?.name ?: "Uncategorised",
-                    colorKey = cat?.colorKey ?: "slate",
+                    categoryName = cat?.name ?: "Needs category",
+                    colorKey = cat?.colorKey ?: "amber",
                     iconKey = cat?.iconKey ?: "category",
                     amountMinorUnits = amount,
                     previousAmountMinorUnits = prevCatTotals[catId] ?: 0L,

@@ -126,6 +126,7 @@ fun ExpenseLensRoot(
                     HomeScreen(
                         state = state,
                         onSelectPeriod = viewModel::selectPeriod,
+                        onSetCustomPeriod = viewModel::setCustomPeriod,
                         onSyncNow = { viewModel.triggerManualSync() },
                         onOpenSyncCenter = { navController.navigate(Routes.SYNC_CENTER) },
                         onOpenReviewInbox = { navController.navigate(Routes.REVIEW) },
@@ -170,6 +171,7 @@ fun ExpenseLensRoot(
                     InsightsScreen(
                         state = state,
                         onSelectPeriod = viewModel::selectPeriod,
+                        onSetCustomPeriod = viewModel::setCustomPeriod,
                         onFilterByCategory = { catId ->
                             viewModel.clearFilters()
                             viewModel.updateFilters { it.copy(categoryId = catId) }
@@ -229,7 +231,18 @@ fun ExpenseLensRoot(
                         onConfirm = viewModel::confirmReview,
                         onEdit = { id -> navController.navigate(Routes.edit(id)) },
                         onIgnore = viewModel::ignoreTransaction,
-                        onMerge = viewModel::mergeDuplicate
+                        onMerge = viewModel::mergeDuplicate,
+                        onApplyCategoryBulk = { ids, type, catId, subId, saveRule, pattern, canonical ->
+                            viewModel.applyCategoryToTransactions(
+                                transactionIds = ids,
+                                type = type,
+                                categoryId = catId,
+                                subcategoryId = subId,
+                                saveRule = saveRule,
+                                rulePattern = pattern,
+                                canonicalMerchantName = canonical
+                            )
+                        }
                     )
                 }
 

@@ -29,13 +29,24 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.data.db.TransactionEntity
 import com.example.data.model.ReviewStatus
+import com.example.data.model.TransactionType
 import com.example.domain.CurrencyFormatter
+import com.example.domain.SimilarMatch
+import com.example.domain.SimilarTransactionMatcher
 import com.example.ui.components.EmptyStatePanel
+import com.example.ui.components.QuickCategorizeSheet
+import com.example.ui.components.QuickCategoryChoice
+import com.example.ui.components.SimilarTransactionsDialog
 import com.example.ui.components.StatusPill
 import com.example.ui.components.VaultCard
 import com.example.ui.theme.ExpenseTheme
@@ -49,14 +60,25 @@ fun ReviewInboxScreen(
     onConfirm: (String) -> Unit,
     onEdit: (String) -> Unit,
     onIgnore: (String) -> Unit,
-    onMerge: (dupId: String, targetId: String) -> Unit
+    onMerge: (dupId: String, targetId: String) -> Unit,
+    onApplyCategoryBulk: (
+        ids: List<String>,
+        type: TransactionType,
+        categoryId: String?,
+        subcategoryId: String?,
+        saveRule: Boolean,
+        rulePattern: String,
+        canonicalMerchant: String?
+    ) -> Unit
 ) {
     val ext = ExpenseTheme.extended
     val items = state.transactions.filter {
         it.reviewStatus == ReviewStatus.NEEDS_REVIEW.name ||
             it.reviewStatus == ReviewStatus.DUPLICATE_CANDIDATE.name
     }
-    val catMap = state.categories.associateBy { it.id }
+    val catMap = remember(state.categories) { state.categories.associateBy { it.id } }
+    var quickTarget by remember { mutableStateOf<TransactionEntity?>(null) }
+    var pendingBulk by remember { mutableStateOf<Triple<TransactionEntity, QuickCategoryChoice, List<SimilarMatch>>?>(null) }
 
     Scaffold(
         topBar = {
@@ -118,12 +140,12 @@ fun ReviewInboxScreen(
                                     "CARD_BILL_PAYMENT" -> "Card Bill Payment"
                                     "TRANSFER" -> "Transfer"
                                     "CASH_WITHDRAWAL" -> "ATM Cash"
-                                    else -> catMap[txn.categoryId]?.name ?: "Uncategorised"
+                                    else -> catMap[txn.categoryId]?.name ?: "Needs category"
                                 }
                                 Text(
                                     subLabel,
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    color = if (txn.categoryId == null) ext.warning else MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
                             Text(
@@ -165,19 +187,19 @@ fun ReviewInboxScreen(
                                 }
                             } else {
                                 Button(
-                                    onClick = { onConfirm(txn.id) },
+                                    onClick = { quickTarget = txn },
                                     shape = RoundedCornerShape(12.dp),
                                     modifier = Modifier.weight(1f)
                                 ) {
-                                    Text("Confirm")
+                                    Text("Categorize")
                                 }
                             }
                             OutlinedButton(
-                                onClick = { onEdit(txn.id) },
+                                onClick = { if (isDup) onEdit(txn.id) else onConfirm(txn.id) },
                                 shape = RoundedCornerShape(12.dp),
                                 modifier = Modifier.weight(1f)
                             ) {
-                                Text("Edit")
+                                Text(if (isDup) "Edit" else "Keep")
                             }
                         }
                         Row(
@@ -197,5 +219,75 @@ fun ReviewInboxScreen(
                 }
             }
         }
+    }
+
+    quickTarget?.let { target ->
+        QuickCategorizeSheet(
+            transaction = target,
+            categories = state.categories,
+            onApply = { choice ->
+                quickTarget = null
+                val similar = SimilarTransactionMatcher.findSimilar(
+                    target = target,
+                    allTransactions = state.transactions,
+                    newType = choice.type.name,
+                    newCategoryId = choice.categoryId,
+                    newSubcategoryId = choice.subcategoryId
+                )
+                if (similar.isNotEmpty()) {
+                    pendingBulk = Triple(target, choice, similar)
+                } else {
+                    onApplyCategoryBulk(
+                        listOf(target.id),
+                        choice.type,
+                        choice.categoryId,
+                        choice.subcategoryId,
+                        choice.rememberRule,
+                        choice.rulePattern,
+                        target.merchantDisplayName
+                    )
+                }
+            },
+            onOpenFullEdit = { onEdit(target.id) },
+            onDismiss = { quickTarget = null }
+        )
+    }
+
+    pendingBulk?.let { (target, choice, similar) ->
+        val label = if (choice.type.hidesSpendingCategory) {
+            choice.type.label
+        } else {
+            catMap[choice.categoryId]?.name ?: choice.type.label
+        }
+        SimilarTransactionsDialog(
+            targetLabel = label,
+            similarMatches = similar,
+            categories = state.categories,
+            onApplyAll = {
+                pendingBulk = null
+                onApplyCategoryBulk(
+                    listOf(target.id) + similar.map { it.transaction.id },
+                    choice.type,
+                    choice.categoryId,
+                    choice.subcategoryId,
+                    true,
+                    choice.rulePattern,
+                    target.merchantDisplayName
+                )
+            },
+            onOnlyThisOne = {
+                pendingBulk = null
+                onApplyCategoryBulk(
+                    listOf(target.id),
+                    choice.type,
+                    choice.categoryId,
+                    choice.subcategoryId,
+                    choice.rememberRule,
+                    choice.rulePattern,
+                    target.merchantDisplayName
+                )
+            },
+            onDismiss = { pendingBulk = null }
+        )
     }
 }

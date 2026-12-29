@@ -63,25 +63,28 @@ fun TransactionRow(
     val review = runCatching { ReviewStatus.valueOf(txn.reviewStatus) }.getOrDefault(ReviewStatus.CONFIRMED)
 
     // Semantic title: Self Transfers & Card Bill Payments NEVER show a bogus spending category!
+    val needsCategory = category == null && !type.hidesSpendingCategory && type != TransactionType.INCOME
     val primaryTitle = when {
         type == TransactionType.SELF_TRANSFER -> "Self Transfer"
         type == TransactionType.CARD_BILL_PAYMENT -> "Card Bill Payment"
         type == TransactionType.TRANSFER -> "Transfer"
         type == TransactionType.CASH_WITHDRAWAL -> "ATM Cash"
-        type == TransactionType.INVESTMENT -> "Investment"
+        type == TransactionType.INVESTMENT -> category?.name ?: "Investment"
         isSplit -> "Split Expense"
         category != null -> category.name
+        needsCategory -> "Needs category"
         else -> txn.merchantDisplayName
     }
 
-    val badgeColor = when (type) {
-        TransactionType.SELF_TRANSFER -> ext.transfer
-        TransactionType.CARD_BILL_PAYMENT -> ext.cardBillPay
-        TransactionType.TRANSFER -> ext.transfer
-        TransactionType.INVESTMENT -> ext.online
-        TransactionType.CASH_WITHDRAWAL -> ext.warning
-        TransactionType.INCOME -> ext.income
-        TransactionType.REFUND -> ext.refund
+    val badgeColor = when {
+        type == TransactionType.SELF_TRANSFER -> ext.transfer
+        type == TransactionType.CARD_BILL_PAYMENT -> ext.cardBillPay
+        type == TransactionType.TRANSFER -> ext.transfer
+        type == TransactionType.INVESTMENT -> ext.online
+        type == TransactionType.CASH_WITHDRAWAL -> ext.warning
+        type == TransactionType.INCOME -> ext.income
+        type == TransactionType.REFUND -> ext.refund
+        needsCategory -> ext.warning
         else -> colorForKey(category?.colorKey)
     }
 

@@ -64,7 +64,7 @@ object TransactionClassifier {
         RegexOption.IGNORE_CASE
     )
     private val investmentRegex = Regex(
-        """\b(zerodha|groww|upstox|kuvera|coin\s+by\s+zerodha|angel\s*one|icici\s*direct|hdfc\s*sec|mutual\s*fund|sip\b|nifty|ppf\b|nps\b|epf\b|fixed\s+deposit|fd\s+booked|rd\s+instal|recurring\s+deposit|sovereign\s+gold|sgb|smallcase|et\s*money|indmoney|iccl|bse\s*starmf|nse\s*mf|clearing\s*corp)\b""",
+        """\b(zerodha|groww|upstox|kuvera|coin\s+by\s+zerodha|angel\s*one|icici\s*direct|hdfc\s*sec|mutual\s*fund|sip\b|nifty|ppf\b|nps\b|epf\b|fixed\s+deposit|fd\s+booked|rd\s+instal|recurring\s+deposit|sovereign\s+gold|sgb|digital\s+gold|safegold|safe\s+gold|mmtc[\s-]*pamp|augmont|gullak|jar\s+app|gold\s+(?:sip|saving|scheme|invest|coin|bar)|bullion|smallcase|et\s*money|indmoney|iccl|bse\s*starmf|nse\s*mf|clearing\s*corp|margadarsi|chit\s+fund)\b""",
         RegexOption.IGNORE_CASE
     )
     private val salaryRegex = Regex(
@@ -132,51 +132,164 @@ object TransactionClassifier {
     )
 
     private val merchantCatalog: List<MerchantRuleHint> = listOf(
-        // Food Delivery & Dining
+        // --- Gold & Jewellery (Hyderabad & India) ---
+        MerchantRuleHint(
+            listOf("tanishq", "malabar gold", "malabar", "kalyan jewell", "kalyan", "lalithaa", "lalitha jewell", "joyalukkas", "jos alukkas", "bhima jewell", "grt jewell", "mangatrai", "pmj jewels", "p.m.j", "caratlane", "bluestone", "senco", "pc jeweller", "jeweller", "jewellers", "jewellery", "jewelry", "jewels", "gold", "silver", "bullion", "safegold", "gullak", "mmtc", "augmont"),
+            "Gold & Jewellery", "cat_gold", "sub_gold_jewellery", MerchantType.STORE, PurchaseChannel.OFFLINE
+        ),
+
+        // --- Chicken, Meat, Fish & Poultry (put before generic restaurant/food!) ---
+        MerchantRuleHint(
+            listOf("chicken", "mutton", "meat", "fish", "prawn", "prawns", "seafood", "eggs", "egg", "halal", "broiler", "poultry", "butcher", "fresh to home", "freshtohome", "licious", "tender cuts", "tendercuts", "meatigo", "sneha chicken", "sneha", "suguna", "venkys", "venky's", "zam zam meat"),
+            "Chicken & Meat", "cat_groceries", "sub_meat", MerchantType.STORE, PurchaseChannel.OFFLINE
+        ),
+
+        // --- Vegetables, Fruits, Kirana & Daily Provisions ---
+        MerchantRuleHint(
+            listOf("vegetable", "vegetables", "veggie", "veggies", "veg", "sabzi", "sabji", "fruit", "fruits", "rythu", "rythu bazaar", "kisan", "organic", "fresh market", "farm fresh", "mandi"),
+            "Vegetables & Fruits", "cat_groceries", "sub_vegetables", MerchantType.SUPERMARKET, PurchaseChannel.OFFLINE
+        ),
+        MerchantRuleHint(
+            listOf("milk", "dairy", "paneer", "curd", "dahi", "ghee", "butter", "amul", "heritage dairy", "heritage", "dodla", "vijaya dairy", "creamline", "jersey", "nandini", "country delight", "sangam dairy", "milkmist", "sids farm", "sid's farm", "akshayakalpa"),
+            "Milk & Dairy", "cat_groceries", "sub_dairy", MerchantType.STORE, PurchaseChannel.OFFLINE
+        ),
+        MerchantRuleHint(
+            listOf("blinkit", "grofers"), "Blinkit", "cat_groceries", "sub_supermarket", MerchantType.SUPERMARKET, PurchaseChannel.ONLINE
+        ),
+        MerchantRuleHint(
+            listOf("zepto", "kiranakart"), "Zepto", "cat_groceries", "sub_supermarket", MerchantType.SUPERMARKET, PurchaseChannel.ONLINE
+        ),
+        MerchantRuleHint(
+            listOf("instamart"), "Swiggy Instamart", "cat_groceries", "sub_supermarket", MerchantType.SUPERMARKET, PurchaseChannel.ONLINE
+        ),
+        MerchantRuleHint(
+            listOf("bigbasket", "bbdaily", "bbnow"), "BigBasket", "cat_groceries", "sub_supermarket", MerchantType.SUPERMARKET, PurchaseChannel.ONLINE
+        ),
+        MerchantRuleHint(
+            listOf("dmart", "d-mart", "avenue supermarts"), "D-Mart", "cat_groceries", "sub_supermarket", MerchantType.SUPERMARKET, PurchaseChannel.OFFLINE
+        ),
+        MerchantRuleHint(
+            listOf("ratnadeep"), "Ratnadeep", "cat_groceries", "sub_supermarket", MerchantType.SUPERMARKET, PurchaseChannel.OFFLINE
+        ),
+        MerchantRuleHint(
+            listOf("vijetha"), "Vijetha", "cat_groceries", "sub_supermarket", MerchantType.SUPERMARKET, PurchaseChannel.OFFLINE
+        ),
+        MerchantRuleHint(
+            listOf("qmart", "q-mart", "balaji grand", "reliance smart", "smart bazaar", "reliance fresh", "jiomart", "more retail", "more mega", "spar hyper", "spencer", "star bazaar", "lulu hyper", "natures basket", "supermarket", "super market", "hypermarket", "grocery", "groceries", "mini mart", "mart", "bazaar", "bazar"),
+            "Supermarket", "cat_groceries", "sub_supermarket", MerchantType.SUPERMARKET, PurchaseChannel.OFFLINE
+        ),
+        MerchantRuleHint(
+            listOf("kirana", "general store", "gen store", "provision", "provisions", "ration", "rice", "atta", "flour", "oil mill", "spices", "masala", "dry fruit", "water can", "bisleri", "kinley", "mineral water"),
+            "Kirana & Provisions", "cat_groceries", "sub_kirana", MerchantType.STORE, PurchaseChannel.OFFLINE
+        ),
+
+        // --- Pharma, Hospitals, Clinics & Diagnostics (Hyderabad & India) ---
+        MerchantRuleHint(
+            listOf("medplus"), "MedPlus", "cat_health", "sub_pharmacy", MerchantType.PHARMACY, PurchaseChannel.OFFLINE
+        ),
+        MerchantRuleHint(
+            listOf("apollo pharmacy", "apollo"), "Apollo Pharmacy", "cat_health", "sub_pharmacy", MerchantType.PHARMACY, PurchaseChannel.OFFLINE
+        ),
+        MerchantRuleHint(
+            listOf("pharma", "pharmacy", "medical", "medicals", "medicine", "medicines", "meds", "chemist", "druggist", "hetero", "wellness forever", "netmeds", "1mg", "pharmeasy", "tablet", "surgical"),
+            "Pharmacy", "cat_health", "sub_pharmacy", MerchantType.PHARMACY, PurchaseChannel.OFFLINE
+        ),
+        MerchantRuleHint(
+            listOf("vijaya diagnostic", "tenet diagnostic", "lucid", "aarthi scans", "dr lal", "thyrocare", "metropolis", "diagnostic", "diagnostics", "pathology", "lab", "labs", "mri", "xray", "x-ray", "blood test", "scan center", "scan centre"),
+            "Labs & Diagnostics", "cat_health", "sub_diagnostics", MerchantType.PHARMACY, PurchaseChannel.OFFLINE
+        ),
+        MerchantRuleHint(
+            listOf("yashoda", "kims", "aig hospital", "aig", "care hospital", "continental hospital", "rainbow hospital", "fernandez", "nims", "osmania", "gandhi hospital", "lv prasad", "sunshine hospital", "medicover", "omni hospital", "gleneagles", "asian institute", "practo", "manipal", "fortis", "max hospital", "narayana", "cloudnine", "hospital", "hosp", "clinic", "nursing home", "dental", "dentist", "eye care", "optical", "lenskart", "titan eye", "physio", "physiotherapy", "doctor", "dr", "consultation", "health", "healthcare", "wellness", "ayurved", "homeo", "unani", "vaccine", "ortho", "gym", "fitness", "cultfit", "cult.fit", "yoga"),
+            "Hospital & Health", "cat_health", "sub_hospital", MerchantType.PHARMACY, PurchaseChannel.OFFLINE
+        ),
+
+        // --- Food Delivery, Hyderabad Biryani, Restaurants, Cafes & Bakeries ---
         MerchantRuleHint(listOf("swiggy", "bundl"), "Swiggy", "cat_food", "sub_food_delivery", MerchantType.FOOD_DELIVERY, PurchaseChannel.ONLINE),
         MerchantRuleHint(listOf("zomato", "eternal"), "Zomato", "cat_food", "sub_food_delivery", MerchantType.FOOD_DELIVERY, PurchaseChannel.ONLINE),
-        MerchantRuleHint(listOf("eatsure", "faasos", "behrouz", "dominos", "pizza hut", "kfc", "mcdonald", "burger king", "subway"), "Dining Order", "cat_food", "sub_restaurants", MerchantType.RESTAURANT, PurchaseChannel.ONLINE),
-        MerchantRuleHint(listOf("starbucks", "third wave", "blue tokai", "chaayos", "cafe coffee day", "ccd"), "Cafe", "cat_food", "sub_cafes", MerchantType.RESTAURANT, PurchaseChannel.OFFLINE),
-        // Groceries & Quick Commerce
-        MerchantRuleHint(listOf("blinkit", "grofers"), "Blinkit", "cat_groceries", "sub_supermarket", MerchantType.SUPERMARKET, PurchaseChannel.ONLINE),
-        MerchantRuleHint(listOf("zepto", "kiranakart"), "Zepto", "cat_groceries", "sub_supermarket", MerchantType.SUPERMARKET, PurchaseChannel.ONLINE),
-        MerchantRuleHint(listOf("instamart"), "Swiggy Instamart", "cat_groceries", "sub_supermarket", MerchantType.SUPERMARKET, PurchaseChannel.ONLINE),
-        MerchantRuleHint(listOf("bigbasket", "bbdaily", "bbnow"), "BigBasket", "cat_groceries", "sub_supermarket", MerchantType.SUPERMARKET, PurchaseChannel.ONLINE),
-        MerchantRuleHint(listOf("dmart", "d-mart", "avenue supermarts"), "D-Mart", "cat_groceries", "sub_supermarket", MerchantType.SUPERMARKET, PurchaseChannel.OFFLINE),
-        MerchantRuleHint(listOf("reliance smart", "smart bazaar", "jiomart", "more retail", "ratnadeep", "spar hyper"), "Supermarket", "cat_groceries", "sub_supermarket", MerchantType.SUPERMARKET, PurchaseChannel.OFFLINE),
-        // Marketplaces & Retail Shopping
+        MerchantRuleHint(
+            listOf("karachi bakery", "pista house", "subhan bakery", "niloufer", "nimrah", "irani", "chai", "tea", "bakery", "bakers", "baker", "cake", "sweets", "sweet house", "mithai", "pulla reddy", "dadus", "haldiram", "bikaner", "agrawala", "juice", "lassi", "ice cream", "cream stone", "naturals ice", "kulfi", "baskin", "paan", "starbucks", "third wave", "blue tokai", "chaayos", "cafe coffee day", "ccd", "cafe", "coffee"),
+            "Bakery & Chai", "cat_food", "sub_bakery", MerchantType.RESTAURANT, PurchaseChannel.OFFLINE
+        ),
+        MerchantRuleHint(
+            listOf("biryani", "bawarchi", "paradise", "mehfil", "shah ghouse", "shadab", "chutneys", "kritunga", "meridian", "alfa hotel", "shawarma", "mandi", "arabian", "kebab", "grill", "tiffin", "udupi", "dosa", "idli", "vada", "eatsure", "faasos", "behrouz", "dominos", "pizza", "kfc", "mcdonald", "burger", "subway", "restaurant", "restro", "dhaba", "hotel", "kitchen", "mess", "canteen", "bistro", "momos", "eatery", "dine", "dining", "foods"),
+            "Dining & Food", "cat_food", "sub_restaurants", MerchantType.RESTAURANT, PurchaseChannel.OFFLINE
+        ),
+
+        // --- Marketplaces, Retail Shopping, Apparel & Electronics (Hyderabad & India) ---
         MerchantRuleHint(listOf("amazon", "amzn"), "Amazon", "cat_shopping", null, MerchantType.MARKETPLACE, PurchaseChannel.ONLINE),
         MerchantRuleHint(listOf("flipkart", "fkrt"), "Flipkart", "cat_shopping", null, MerchantType.MARKETPLACE, PurchaseChannel.ONLINE),
         MerchantRuleHint(listOf("myntra"), "Myntra", "cat_shopping", "sub_clothing", MerchantType.MARKETPLACE, PurchaseChannel.ONLINE),
-        MerchantRuleHint(listOf("ajio", "zudio", "westside", "uniqlo", "h&m", "zara", "pantaloons", "nykaa", "meesho"), "Retail Shopping", "cat_shopping", "sub_clothing", MerchantType.MARKETPLACE, PurchaseChannel.ONLINE),
-        MerchantRuleHint(listOf("croma", "reliance digital", "vijay sales", "apple store"), "Electronics Store", "cat_shopping", "sub_electronics", MerchantType.STORE, PurchaseChannel.ONLINE),
-        MerchantRuleHint(listOf("ikea", "urban ladder", "pepperfry", "home centre"), "Home & Living", "cat_shopping", "sub_household", MerchantType.STORE, PurchaseChannel.ONLINE),
-        // Transport & Fuel
+        MerchantRuleHint(
+            listOf("ajio", "zudio", "westside", "uniqlo", "h&m", "zara", "pantaloons", "max fashion", "lifestyle", "shoppers stop", "nykaa", "meesho", "firstcry", "decathlon", "rs brothers", "south india shopping", "kalanjali", "textile", "garments", "saree", "silks", "kurta", "bata", "metro shoes", "footwear", "shoes", "apparel", "fashion", "clothing"),
+            "Clothing & Retail", "cat_shopping", "sub_clothing", MerchantType.MARKETPLACE, PurchaseChannel.OFFLINE
+        ),
+        MerchantRuleHint(
+            listOf("croma", "bajaj electronics", "reliance digital", "vijay sales", "pai international", "poorvika", "sangeetha", "lot mobiles", "apple store", "samsung", "electronics", "mobile", "laptop", "computer", "charger"),
+            "Electronics Store", "cat_shopping", "sub_electronics", MerchantType.STORE, PurchaseChannel.OFFLINE
+        ),
+        MerchantRuleHint(
+            listOf("ikea", "urban ladder", "pepperfry", "home centre", "wakefit", "furniture", "mattress", "kitchenware", "crockery"),
+            "Home & Living", "cat_shopping", "sub_household", MerchantType.STORE, PurchaseChannel.OFFLINE
+        ),
+
+        // --- Transport, Hyderabad Metro, Fuel & Tolls ---
         MerchantRuleHint(listOf("uber"), "Uber", "cat_transport", "sub_cab", MerchantType.TRANSPORT_PROVIDER, PurchaseChannel.ONLINE),
-        MerchantRuleHint(listOf("ola cabs", "ani tech", "olacabs"), "Ola", "cat_transport", "sub_cab", MerchantType.TRANSPORT_PROVIDER, PurchaseChannel.ONLINE),
-        MerchantRuleHint(listOf("rapido", "namma yatri", "blusmart"), "Cab / Auto", "cat_transport", "sub_cab", MerchantType.TRANSPORT_PROVIDER, PurchaseChannel.ONLINE),
-        MerchantRuleHint(listOf("hpcl", "hindustan petroleum", "bpcl", "bharat petroleum", "iocl", "indian oil", "shell india", "petrol", "fuel", "nayara"), "Fuel Station", "cat_transport", "sub_fuel", MerchantType.FUEL_STATION, PurchaseChannel.OFFLINE),
-        // Travel
-        MerchantRuleHint(listOf("irctc", "rail"), "IRCTC", "cat_travel", null, MerchantType.TRANSPORT_PROVIDER, PurchaseChannel.ONLINE),
-        MerchantRuleHint(listOf("indigo", "interglobe", "air india", "vistara", "akasa", "spicejet"), "Airlines", "cat_travel", null, MerchantType.TRANSPORT_PROVIDER, PurchaseChannel.ONLINE),
-        MerchantRuleHint(listOf("makemytrip", "mmt", "goibibo", "cleartrip", "ixigo", "easemytrip", "redbus", "abhibus", "airbnb", "booking.com"), "Travel Booking", "cat_travel", null, MerchantType.MARKETPLACE, PurchaseChannel.ONLINE),
-        // Bills & Utilities
+        MerchantRuleHint(listOf("ola cabs", "ani tech", "olacabs", "ola"), "Ola", "cat_transport", "sub_cab", MerchantType.TRANSPORT_PROVIDER, PurchaseChannel.ONLINE),
+        MerchantRuleHint(
+            listOf("rapido", "namma yatri", "blusmart", "hmrl", "hyderabad metro", "metro rail", "metro", "mmts", "tsrtc", "tgsrtc", "rtc", "bus", "auto", "cab", "taxi", "fastag", "nhai", "toll", "orr", "parking"),
+            "Transport", "cat_transport", "sub_cab", MerchantType.TRANSPORT_PROVIDER, PurchaseChannel.OFFLINE
+        ),
+        MerchantRuleHint(
+            listOf("hpcl", "hindustan petroleum", "bpcl", "bharat petroleum", "iocl", "indian oil", "shell india", "shell", "petrol", "diesel", "cng", "fuel", "filling station", "nayara", "puncture", "tyre", "tire", "car wash", "garage", "mechanic", "motors", "service station", "auto care"),
+            "Fuel & Vehicle", "cat_transport", "sub_fuel", MerchantType.FUEL_STATION, PurchaseChannel.OFFLINE
+        ),
+
+        // --- Travel ---
+        MerchantRuleHint(listOf("irctc", "rail", "railway"), "IRCTC", "cat_travel", null, MerchantType.TRANSPORT_PROVIDER, PurchaseChannel.ONLINE),
+        MerchantRuleHint(listOf("indigo", "interglobe", "air india", "vistara", "akasa", "spicejet", "flight", "airline"), "Airlines", "cat_travel", null, MerchantType.TRANSPORT_PROVIDER, PurchaseChannel.ONLINE),
+        MerchantRuleHint(listOf("makemytrip", "mmt", "goibibo", "cleartrip", "ixigo", "easemytrip", "redbus", "abhibus", "airbnb", "booking.com", "oyo", "treebo", "fabhotel", "resort", "lodge"), "Travel Booking", "cat_travel", null, MerchantType.MARKETPLACE, PurchaseChannel.ONLINE),
+
+        // --- Bills & Utilities (Telangana / Hyderabad & India) ---
         MerchantRuleHint(listOf("airtel", "bharti airtel"), "Airtel", "cat_bills", "sub_internet", MerchantType.UTILITY_PROVIDER, PurchaseChannel.ONLINE),
         MerchantRuleHint(listOf("jio", "reliance jio", "jiofiber"), "Jio", "cat_bills", "sub_internet", MerchantType.UTILITY_PROVIDER, PurchaseChannel.ONLINE),
-        MerchantRuleHint(listOf("vodafone", "vi prepaid", "vi postpaid", "act fibernet", "hathway", "bsnl", "excitel"), "Telecom / Broadband", "cat_bills", "sub_internet", MerchantType.UTILITY_PROVIDER, PurchaseChannel.ONLINE),
-        MerchantRuleHint(listOf("bescom", "tata power", "adani electricity", "mahavitaran", "msedcl", "tsspdcl", "tgnpdcl", "bses", "cesc", "tneb", "uppcl", "electricity", "power bill", "indane", "bharatgas", "hp gas", "mahanagar gas", "igl "), "Utility Bill", "cat_bills", "sub_electricity", MerchantType.UTILITY_PROVIDER, PurchaseChannel.ONLINE),
-        // Subscriptions & Entertainment
+        MerchantRuleHint(
+            listOf("vodafone", "vi", "act fibernet", "hathway", "bsnl", "excitel", "broadband", "fibernet", "fiber", "wifi", "recharge", "postpaid", "prepaid", "tata play", "dish tv", "sun direct", "dth"),
+            "Telecom & Broadband", "cat_bills", "sub_internet", MerchantType.UTILITY_PROVIDER, PurchaseChannel.ONLINE
+        ),
+        MerchantRuleHint(
+            listOf("tsspdcl", "tgspdcl", "tsnpdcl", "tgnpdcl", "bescom", "tata power", "adani electricity", "mahavitaran", "msedcl", "bses", "cesc", "tneb", "uppcl", "electricity", "power bill", "hmwssb", "water board", "water bill", "ghmc", "property tax", "municipal", "bhagyanagar gas", "bgl", "indane", "bharatgas", "bharat gas", "hp gas", "lpg", "cylinder", "mahanagar gas", "igl"),
+            "Utility Bill", "cat_bills", "sub_electricity", MerchantType.UTILITY_PROVIDER, PurchaseChannel.ONLINE
+        ),
+
+        // --- Subscriptions & Entertainment ---
         MerchantRuleHint(listOf("netflix"), "Netflix", "cat_entertainment", "sub_subscriptions", MerchantType.SUBSCRIPTION, PurchaseChannel.ONLINE),
         MerchantRuleHint(listOf("spotify"), "Spotify", "cat_entertainment", "sub_subscriptions", MerchantType.SUBSCRIPTION, PurchaseChannel.ONLINE),
-        MerchantRuleHint(listOf("youtube", "google *youtube", "google play", "apple.com/bill", "icloud", "disney", "hotstar", "jiohotstar", "prime video", "sony liv", "zee5", "chatgpt", "openai"), "Subscription", "cat_entertainment", "sub_subscriptions", MerchantType.SUBSCRIPTION, PurchaseChannel.ONLINE),
-        MerchantRuleHint(listOf("bookmyshow", "pvr", "inox", "district"), "Movies & Events", "cat_entertainment", null, MerchantType.SUBSCRIPTION, PurchaseChannel.ONLINE),
-        // Health & Medical
-        MerchantRuleHint(listOf("apollo", "medplus", "1mg", "pharmeasy", "netmeds", "pharmacy", "medical", "chemist"), "Pharmacy", "cat_health", "sub_pharmacy", MerchantType.PHARMACY, PurchaseChannel.OFFLINE),
-        MerchantRuleHint(listOf("practo", "manipal", "fortis", "max hospital", "narayana", "cloudnine", "dr lal", "thyrocare", "hospital", "clinic", "diagnostic"), "Healthcare", "cat_health", null, MerchantType.PHARMACY, PurchaseChannel.OFFLINE),
-        // Housing & Rent
-        MerchantRuleHint(listOf("nobroker", "mygate", "magicbricks", "rent", "maintenance", "society"), "Housing / Rent", "cat_housing", null, MerchantType.UTILITY_PROVIDER, PurchaseChannel.ONLINE),
-        // Education
-        MerchantRuleHint(listOf("coursera", "udemy", "byju", "unacademy", "school fee", "tuition", "college", "university"), "Education", "cat_education", null, MerchantType.EDUCATION, PurchaseChannel.ONLINE)
+        MerchantRuleHint(listOf("youtube", "google play", "apple.com/bill", "icloud", "disney", "hotstar", "jiohotstar", "prime video", "sony liv", "zee5", "chatgpt", "openai"), "Subscription", "cat_entertainment", "sub_subscriptions", MerchantType.SUBSCRIPTION, PurchaseChannel.ONLINE),
+        MerchantRuleHint(listOf("bookmyshow", "pvr", "inox", "amb cinemas", "asian cinemas", "prasads", "cinema", "theatre", "movie", "district"), "Movies & Events", "cat_entertainment", null, MerchantType.SUBSCRIPTION, PurchaseChannel.ONLINE),
+
+        // --- Personal Care & Home Services ---
+        MerchantRuleHint(
+            listOf("salon", "saloon", "barber", "haircut", "spa", "parlour", "parlor", "grooming", "beauty", "naturals salon", "green trends", "jawed habib", "urban company", "urbanclap", "laundry", "dry clean", "ironing", "dhobi", "tailor"),
+            "Personal Care", "cat_personal", null, MerchantType.STORE, PurchaseChannel.OFFLINE
+        ),
+
+        // --- Housing, Rent & Household Repairs ---
+        MerchantRuleHint(
+            listOf("nobroker", "mygate", "magicbricks", "rent", "maintenance", "society", "apartment", "hostel", "pg", "colive", "stanza", "plumber", "electrician", "carpenter", "hardware", "asian paints", "pest control", "maid", "housekeeping"),
+            "Housing / Rent", "cat_housing", null, MerchantType.UTILITY_PROVIDER, PurchaseChannel.ONLINE
+        ),
+
+        // --- Education ---
+        MerchantRuleHint(
+            listOf("coursera", "udemy", "byju", "unacademy", "school", "tuition", "coaching", "college", "university", "academy", "institute", "narayana", "chaitanya", "allen", "fiitjee", "stationery", "stationary", "book stall", "books", "xerox", "exam fee"),
+            "Education", "cat_education", null, MerchantType.EDUCATION, PurchaseChannel.ONLINE
+        ),
+
+        // --- Family, Charity & Religious ---
+        MerchantRuleHint(
+            listOf("masjid", "mosque", "temple", "church", "zakat", "sadaqah", "charity", "donation", "ngo", "trust"),
+            "Family & Charity", "cat_family", null, MerchantType.UNKNOWN, PurchaseChannel.OFFLINE
+        )
     )
 
     private val debitedFromBankAccountRegex = Regex(
@@ -321,13 +434,13 @@ object TransactionClassifier {
 
         if (isSelfTransfer) {
             val counterparty = when {
-                hasDistinctFromTo -> "A/c ••${fromToMatch!!.groupValues[2]}"
+                fromToMatch != null && hasDistinctFromTo -> "A/c ••${fromToMatch.groupValues[2]}"
                 addMoneyWalletRegex.containsMatchIn(lower) -> "Wallet"
                 else -> "Own Account"
             }
             val label = when {
                 addMoneyWalletRegex.containsMatchIn(lower) -> "Wallet Top-up (Self)"
-                hasDistinctFromTo -> "Self Transfer • → ••${fromToMatch!!.groupValues[2]}"
+                fromToMatch != null && hasDistinctFromTo -> "Self Transfer • → ••${fromToMatch.groupValues[2]}"
                 else -> "Self Transfer"
             }
             return ClassificationResult(
@@ -397,9 +510,17 @@ object TransactionClassifier {
             )
         }
 
-        // 7. Investments / Mutual Fund SIP / FD / RD / Brokerage
+        // 7. Investments / Gold / Mutual Fund SIP / FD / RD / Brokerage
         if (investmentRegex.containsMatchIn(matchHaystack) && isDebit) {
+            val isGold = matchHaystack.contains("gold") || matchHaystack.contains("jar ") ||
+                matchHaystack.contains("gullak") || matchHaystack.contains("safegold") ||
+                matchHaystack.contains("mmtc") || matchHaystack.contains("augmont") || matchHaystack.contains("bullion")
             val display = when {
+                matchHaystack.contains("safegold") || matchHaystack.contains("safe gold") -> "SafeGold"
+                matchHaystack.contains("gullak") -> "Gullak Gold"
+                matchHaystack.contains("jar ") -> "Jar Gold"
+                matchHaystack.contains("mmtc") -> "MMTC-PAMP Gold"
+                isGold -> cleanExtracted.ifBlank { "Gold Investment" }
                 matchHaystack.contains("zerodha") || matchHaystack.contains("coin") -> "Zerodha"
                 matchHaystack.contains("groww") -> "Groww"
                 matchHaystack.contains("upstox") -> "Upstox"
@@ -408,6 +529,7 @@ object TransactionClassifier {
                 matchHaystack.contains("ppf") -> "PPF Deposit"
                 matchHaystack.contains("nps") -> "NPS Contribution"
                 matchHaystack.contains("fixed deposit") || matchHaystack.contains("fd booked") -> "Fixed Deposit"
+                matchHaystack.contains("margadarsi") || matchHaystack.contains("chit") -> cleanExtracted.ifBlank { "Chit Fund" }
                 matchHaystack.contains("sip") -> cleanExtracted.ifBlank { "Mutual Fund SIP" }
                 else -> cleanExtracted.ifBlank { "Investment" }
             }
@@ -418,10 +540,10 @@ object TransactionClassifier {
                 purchaseChannel = PurchaseChannel.ONLINE,
                 merchantDisplayName = display,
                 merchantType = MerchantType.BROKERAGE,
-                categoryId = "cat_financial",
-                subcategoryId = null,
+                categoryId = "cat_gold",
+                subcategoryId = if (isGold) "sub_gold_jewellery" else "sub_mf_sip",
                 counterpartyAccount = display,
-                confidenceDelta = 0.12f,
+                confidenceDelta = 0.14f,
                 reviewReason = null
             )
         }
@@ -450,7 +572,7 @@ object TransactionClassifier {
             )
         }
 
-        // 9. Match known Indian merchant catalog (strong P2M spend signal)
+        // 9. Match known India & Hyderabad merchant/keyword catalog (strong P2M spend signal)
         val catalogHit = matchCatalog(matchHaystack)
         if (catalogHit != null && !isCredit) {
             val channel = when {
@@ -458,12 +580,17 @@ object TransactionClassifier {
                 lower.contains("online") || lower.contains("ecom") || lower.contains("app") -> PurchaseChannel.ONLINE
                 else -> catalogHit.defaultChannel
             }
-            val display = if (cleanExtracted.length in 3..28 && !cleanExtracted.contains(bankLabel, ignoreCase = true)) {
-                if (catalogHit.canonicalName in setOf("Dining Order", "Cafe", "Supermarket", "Retail Shopping", "Electronics Store", "Home & Living", "Cab / Auto", "Fuel Station", "Airlines", "Travel Booking", "Telecom / Broadband", "Utility Bill", "Subscription", "Movies & Events", "Pharmacy", "Healthcare", "Housing / Rent", "Education")) {
-                    cleanExtracted
-                } else {
-                    catalogHit.canonicalName
-                }
+            val genericLabels = setOf(
+                "Gold & Jewellery", "Chicken & Meat", "Vegetables & Fruits", "Milk & Dairy",
+                "Supermarket", "Kirana & Provisions", "Pharmacy", "Labs & Diagnostics",
+                "Hospital & Health", "Bakery & Chai", "Dining & Food", "Clothing & Retail",
+                "Electronics Store", "Home & Living", "Transport", "Fuel & Vehicle",
+                "Airlines", "Travel Booking", "Telecom & Broadband", "Utility Bill",
+                "Subscription", "Movies & Events", "Personal Care", "Housing / Rent",
+                "Education", "Family & Charity"
+            )
+            val display = if (cleanExtracted.length in 3..32 && (bankLabel.isBlank() || !cleanExtracted.contains(bankLabel, ignoreCase = true))) {
+                if (catalogHit.canonicalName in genericLabels) cleanExtracted else catalogHit.canonicalName
             } else {
                 catalogHit.canonicalName
             }
@@ -477,7 +604,7 @@ object TransactionClassifier {
                 categoryId = catalogHit.categoryId,
                 subcategoryId = catalogHit.subcategoryId,
                 counterpartyAccount = "",
-                confidenceDelta = 0.12f,
+                confidenceDelta = 0.14f,
                 reviewReason = null
             )
         }
@@ -524,14 +651,14 @@ object TransactionClassifier {
             )
         }
 
-        // 12. Standard Debit / Expense (Credit card spend, UPI P2M, POS, generic debit)
+        // 12. Unknown / Unclear Debit — DO NOT silently dump into Miscellaneous!
+        // Leave categoryId = null and wait cleanly for the user's input.
         if (isDebit) {
             val isGateway = gatewayNoiseRegex.containsMatchIn(cleanExtracted) ||
                 lower.contains("razorpay") || lower.contains("payu") || lower.contains("cashfree") || lower.contains("ccavenue")
             val channel = when {
                 lower.contains("pos ") || lower.contains("swipe") || lower.contains("store") -> PurchaseChannel.OFFLINE
                 lower.contains("online") || lower.contains("ecom") || upiP2mRegex.containsMatchIn(lower) || upiSignalRegex.containsMatchIn(lower) -> PurchaseChannel.ONLINE
-                accountType == AccountType.CREDIT_CARD -> PurchaseChannel.UNKNOWN
                 else -> PurchaseChannel.UNKNOWN
             }
             val display = cleanExtracted.ifBlank {
@@ -539,9 +666,9 @@ object TransactionClassifier {
                 else bankLabel.ifBlank { "Unknown Merchant" }
             }
             val reviewMsg = when {
-                isGateway -> "Payment gateway payee — please assign the real category"
-                cleanExtracted.isBlank() -> "Merchant not clear in SMS — please review"
-                else -> null
+                isGateway -> "Payment gateway — tap to choose category"
+                cleanExtracted.isBlank() -> "Merchant unclear — tap to choose category"
+                else -> "Unclear — tap to choose category"
             }
             return ClassificationResult(
                 transactionType = TransactionType.EXPENSE,
@@ -550,10 +677,10 @@ object TransactionClassifier {
                 purchaseChannel = channel,
                 merchantDisplayName = display,
                 merchantType = MerchantType.UNKNOWN,
-                categoryId = "cat_misc",
+                categoryId = null,
                 subcategoryId = null,
                 counterpartyAccount = "",
-                confidenceDelta = if (isGateway || cleanExtracted.isBlank()) -0.22f else 0.02f,
+                confidenceDelta = -0.26f,
                 reviewReason = reviewMsg
             )
         }
@@ -613,7 +740,22 @@ object TransactionClassifier {
 
     private fun matchCatalog(haystack: String): MerchantRuleHint? {
         return merchantCatalog.firstOrNull { hint ->
-            hint.tokens.any { token -> haystack.contains(token) }
+            hint.tokens.any { token -> matchesToken(haystack, token) }
+        }
+    }
+
+    /**
+     * Uses strict word boundaries for short tokens (<= 4 chars or single words) so
+     * e.g. "vi" never matches "service", "dr" never matches "address", and "pg" never matches "upgrade".
+     */
+    private fun matchesToken(haystack: String, rawToken: String): Boolean {
+        val token = rawToken.trim().lowercase(Locale.ROOT)
+        if (token.isEmpty()) return false
+        return if (token.length <= 5 && !token.contains(' ')) {
+            val pattern = Regex("""(?<![a-z0-9])${Regex.escape(token)}(?![a-z0-9])""")
+            pattern.containsMatchIn(haystack)
+        } else {
+            haystack.contains(token)
         }
     }
 

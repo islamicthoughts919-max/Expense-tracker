@@ -14,12 +14,14 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccountBalance
+import androidx.compose.material.icons.rounded.BakeryDining
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Category
 import androidx.compose.material.icons.rounded.Chair
 import androidx.compose.material.icons.rounded.Checkroom
 import androidx.compose.material.icons.rounded.DeliveryDining
 import androidx.compose.material.icons.rounded.Devices
+import androidx.compose.material.icons.rounded.Diamond
 import androidx.compose.material.icons.rounded.DirectionsCar
 import androidx.compose.material.icons.rounded.Eco
 import androidx.compose.material.icons.rounded.Flight
@@ -34,13 +36,17 @@ import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.Payments
 import androidx.compose.material.icons.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.Restaurant
+import androidx.compose.material.icons.rounded.Savings
 import androidx.compose.material.icons.rounded.School
+import androidx.compose.material.icons.rounded.Science
+import androidx.compose.material.icons.rounded.SetMeal
 import androidx.compose.material.icons.rounded.ShoppingBag
 import androidx.compose.material.icons.rounded.ShoppingBasket
 import androidx.compose.material.icons.rounded.Spa
 import androidx.compose.material.icons.rounded.Store
 import androidx.compose.material.icons.rounded.Subscriptions
 import androidx.compose.material.icons.rounded.TrendingUp
+import androidx.compose.material.icons.rounded.WaterDrop
 import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -99,6 +105,12 @@ fun iconForKey(key: String?): ImageVector = when (key) {
     "account_balance" -> Icons.Rounded.AccountBalance
     "trending_up" -> Icons.Rounded.TrendingUp
     "payments" -> Icons.Rounded.Payments
+    "diamond" -> Icons.Rounded.Diamond
+    "savings" -> Icons.Rounded.Savings
+    "science" -> Icons.Rounded.Science
+    "bakery_dining" -> Icons.Rounded.BakeryDining
+    "set_meal" -> Icons.Rounded.SetMeal
+    "water_drop" -> Icons.Rounded.WaterDrop
     else -> Icons.Rounded.Category
 }
 
@@ -125,14 +137,16 @@ val AvailableColorKeys = listOf(
 val AvailableIconKeys = listOf(
     "restaurant", "shopping_basket", "shopping_bag", "directions_car", "local_gas_station",
     "receipt_long", "bolt", "wifi", "home", "local_hospital", "school", "movie",
-    "subscriptions", "flight", "spa", "groups", "account_balance", "devices", "checkroom", "category"
+    "subscriptions", "flight", "spa", "groups", "account_balance", "diamond", "savings",
+    "set_meal", "bakery_dining", "science", "water_drop", "devices", "checkroom", "category"
 )
 
 @Composable
 fun PeriodSelectorRow(
     selected: PeriodFilter,
     onSelect: (PeriodFilter) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    customLabel: String? = null
 ) {
     val options = listOf(
         PeriodFilter.TODAY,
@@ -142,7 +156,8 @@ fun PeriodSelectorRow(
         PeriodFilter.THIS_MONTH,
         PeriodFilter.LAST_MONTH,
         PeriodFilter.THIS_YEAR,
-        PeriodFilter.LAST_YEAR
+        PeriodFilter.LAST_YEAR,
+        PeriodFilter.CUSTOM
     )
     LazyRow(
         modifier = modifier,
@@ -165,7 +180,7 @@ fun PeriodSelectorRow(
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        text = option.label,
+                        text = if (option == PeriodFilter.CUSTOM && !customLabel.isNullOrBlank()) customLabel else option.label,
                         style = MaterialTheme.typography.labelLarge,
                         color = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
                         fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium

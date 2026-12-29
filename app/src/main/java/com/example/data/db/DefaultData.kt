@@ -28,14 +28,19 @@ object DefaultData {
         CategoryEntity("cat_personal", "Personal Care", null, "spa", "lime", 11, false, true),
         CategoryEntity("cat_family", "Family & Personal", null, "groups", "orange", 12, false, true),
         CategoryEntity("cat_financial", "Financial", null, "account_balance", "slate", 13, false, true),
-        CategoryEntity("cat_income", "Income", null, "trending_up", "emerald", 14, false, true),
-        CategoryEntity("cat_misc", "Miscellaneous", null, "category", "slate", 15, false, true),
+        CategoryEntity("cat_gold", "Gold & Investments", null, "diamond", "amber", 14, false, true),
+        CategoryEntity("cat_income", "Income", null, "trending_up", "emerald", 15, false, true),
+        CategoryEntity("cat_misc", "Miscellaneous", null, "category", "slate", 16, false, true),
         // Subcategories
         CategoryEntity("sub_food_delivery", "Food Delivery", "cat_food", "delivery_dining", "coral", 1, false, true),
         CategoryEntity("sub_restaurants", "Restaurants", "cat_food", "restaurant", "coral", 2, false, true),
         CategoryEntity("sub_cafes", "Cafes & Snacks", "cat_food", "local_cafe", "coral", 3, false, true),
+        CategoryEntity("sub_bakery", "Bakery & Chai", "cat_food", "bakery_dining", "coral", 4, false, true),
         CategoryEntity("sub_supermarket", "Supermarket", "cat_groceries", "store", "emerald", 1, false, true),
         CategoryEntity("sub_vegetables", "Vegetables & Fruits", "cat_groceries", "eco", "emerald", 2, false, true),
+        CategoryEntity("sub_meat", "Chicken, Meat & Fish", "cat_groceries", "set_meal", "emerald", 3, false, true),
+        CategoryEntity("sub_dairy", "Milk & Dairy", "cat_groceries", "water_drop", "emerald", 4, false, true),
+        CategoryEntity("sub_kirana", "Kirana & Provisions", "cat_groceries", "shopping_basket", "emerald", 5, false, true),
         CategoryEntity("sub_electronics", "Electronics", "cat_shopping", "devices", "violet", 1, false, true),
         CategoryEntity("sub_clothing", "Clothing", "cat_shopping", "checkroom", "violet", 2, false, true),
         CategoryEntity("sub_household", "Household", "cat_shopping", "chair", "violet", 3, false, true),
@@ -45,21 +50,28 @@ object DefaultData {
         CategoryEntity("sub_internet", "Mobile & Internet", "cat_bills", "wifi", "amber", 2, false, true),
         CategoryEntity("sub_subscriptions", "Subscriptions", "cat_entertainment", "subscriptions", "pink", 1, false, true),
         CategoryEntity("sub_pharmacy", "Pharmacy", "cat_health", "medication", "rose", 1, false, true),
+        CategoryEntity("sub_hospital", "Hospital & Clinic", "cat_health", "local_hospital", "rose", 2, false, true),
+        CategoryEntity("sub_diagnostics", "Labs & Diagnostics", "cat_health", "science", "rose", 3, false, true),
         CategoryEntity("sub_bank_fees", "Bank Charges", "cat_financial", "account_balance", "slate", 1, false, true),
+        CategoryEntity("sub_gold_jewellery", "Gold & Jewellery", "cat_gold", "diamond", "amber", 1, false, true),
+        CategoryEntity("sub_mf_sip", "Mutual Funds & SIP", "cat_gold", "savings", "amber", 2, false, true),
         CategoryEntity("sub_salary", "Salary", "cat_income", "payments", "emerald", 1, false, true)
     )
 
     fun defaultMerchantRules(): List<MerchantRuleEntity> = listOf(
-        MerchantRuleEntity("rule_dmart", "DMART", "D-Mart", null, "cat_groceries", "sub_supermarket", MerchantType.SUPERMARKET.name, PurchaseChannel.OFFLINE.name, null, true),
-        MerchantRuleEntity("rule_swiggy", "SWIGGY", "Swiggy", null, "cat_food", "sub_food_delivery", MerchantType.FOOD_DELIVERY.name, PurchaseChannel.ONLINE.name, null, true),
-        MerchantRuleEntity("rule_zomato", "ZOMATO", "Zomato", null, "cat_food", "sub_food_delivery", MerchantType.FOOD_DELIVERY.name, PurchaseChannel.ONLINE.name, null, true),
-        MerchantRuleEntity("rule_amazon", "AMAZON", "Amazon", null, "cat_shopping", null, MerchantType.MARKETPLACE.name, PurchaseChannel.ONLINE.name, null, true),
-        MerchantRuleEntity("rule_flipkart", "FLIPKART", "Flipkart", null, "cat_shopping", null, MerchantType.MARKETPLACE.name, PurchaseChannel.ONLINE.name, null, true),
-        MerchantRuleEntity("rule_uber", "UBER", "Uber", null, "cat_transport", "sub_cab", MerchantType.TRANSPORT_PROVIDER.name, PurchaseChannel.ONLINE.name, null, true),
-        MerchantRuleEntity("rule_bigbasket", "BIGBASKET", "BigBasket", null, "cat_groceries", "sub_supermarket", MerchantType.SUPERMARKET.name, PurchaseChannel.ONLINE.name, null, true),
-        MerchantRuleEntity("rule_netflix", "NETFLIX", "Netflix", null, "cat_entertainment", "sub_subscriptions", MerchantType.SUBSCRIPTION.name, PurchaseChannel.ONLINE.name, PaymentMethod.AUTO_DEBIT.name, true),
-        MerchantRuleEntity("rule_apollo", "APOLLO", "Apollo Pharmacy", null, "cat_health", "sub_pharmacy", MerchantType.PHARMACY.name, PurchaseChannel.OFFLINE.name, null, true),
-        MerchantRuleEntity("rule_airtel", "AIRTEL", "Airtel", null, "cat_bills", "sub_internet", MerchantType.UTILITY_PROVIDER.name, PurchaseChannel.ONLINE.name, null, true)
+        MerchantRuleEntity("rule_dmart", "DMART", "D-Mart", null, null, "cat_groceries", "sub_supermarket", MerchantType.SUPERMARKET.name, PurchaseChannel.OFFLINE.name, null, true),
+        MerchantRuleEntity("rule_ratnadeep", "RATNADEEP", "Ratnadeep", null, null, "cat_groceries", "sub_supermarket", MerchantType.SUPERMARKET.name, PurchaseChannel.OFFLINE.name, null, true),
+        MerchantRuleEntity("rule_vijetha", "VIJETHA", "Vijetha", null, null, "cat_groceries", "sub_supermarket", MerchantType.SUPERMARKET.name, PurchaseChannel.OFFLINE.name, null, true),
+        MerchantRuleEntity("rule_swiggy", "SWIGGY", "Swiggy", null, null, "cat_food", "sub_food_delivery", MerchantType.FOOD_DELIVERY.name, PurchaseChannel.ONLINE.name, null, true),
+        MerchantRuleEntity("rule_zomato", "ZOMATO", "Zomato", null, null, "cat_food", "sub_food_delivery", MerchantType.FOOD_DELIVERY.name, PurchaseChannel.ONLINE.name, null, true),
+        MerchantRuleEntity("rule_amazon", "AMAZON", "Amazon", null, null, "cat_shopping", null, MerchantType.MARKETPLACE.name, PurchaseChannel.ONLINE.name, null, true),
+        MerchantRuleEntity("rule_flipkart", "FLIPKART", "Flipkart", null, null, "cat_shopping", null, MerchantType.MARKETPLACE.name, PurchaseChannel.ONLINE.name, null, true),
+        MerchantRuleEntity("rule_uber", "UBER", "Uber", null, null, "cat_transport", "sub_cab", MerchantType.TRANSPORT_PROVIDER.name, PurchaseChannel.ONLINE.name, null, true),
+        MerchantRuleEntity("rule_bigbasket", "BIGBASKET", "BigBasket", null, null, "cat_groceries", "sub_supermarket", MerchantType.SUPERMARKET.name, PurchaseChannel.ONLINE.name, null, true),
+        MerchantRuleEntity("rule_netflix", "NETFLIX", "Netflix", null, null, "cat_entertainment", "sub_subscriptions", MerchantType.SUBSCRIPTION.name, PurchaseChannel.ONLINE.name, PaymentMethod.AUTO_DEBIT.name, true),
+        MerchantRuleEntity("rule_apollo", "APOLLO", "Apollo Pharmacy", null, null, "cat_health", "sub_pharmacy", MerchantType.PHARMACY.name, PurchaseChannel.OFFLINE.name, null, true),
+        MerchantRuleEntity("rule_medplus", "MEDPLUS", "MedPlus", null, null, "cat_health", "sub_pharmacy", MerchantType.PHARMACY.name, PurchaseChannel.OFFLINE.name, null, true),
+        MerchantRuleEntity("rule_airtel", "AIRTEL", "Airtel", null, null, "cat_bills", "sub_internet", MerchantType.UTILITY_PROVIDER.name, PurchaseChannel.ONLINE.name, null, true)
     )
 
     fun defaultSyncStates(): List<SyncStateEntity> = listOf(

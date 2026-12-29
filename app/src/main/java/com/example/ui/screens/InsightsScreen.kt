@@ -38,8 +38,10 @@ import com.example.data.model.PaymentMethod
 import com.example.data.model.PeriodFilter
 import com.example.data.model.PurchaseChannel
 import com.example.domain.CurrencyFormatter
+import androidx.compose.runtime.mutableStateOf
 import com.example.ui.components.CategoryDonutChart
 import com.example.ui.components.ChannelSplitBar
+import com.example.ui.components.CustomDateRangeDialog
 import com.example.ui.components.PeriodSelectorRow
 import com.example.ui.components.SectionHeader
 import com.example.ui.components.SpendingCalendarHeatmap
@@ -56,6 +58,7 @@ import kotlin.math.abs
 fun InsightsScreen(
     state: MainUiState,
     onSelectPeriod: (PeriodFilter) -> Unit,
+    onSetCustomPeriod: (Long, Long) -> Unit,
     onFilterByCategory: (String) -> Unit,
     onFilterByMerchant: (String) -> Unit,
     onFilterByChannel: (PurchaseChannel) -> Unit,
@@ -66,6 +69,7 @@ fun InsightsScreen(
     val analytics = state.analytics
     val nowCal = remember { Calendar.getInstance() }
     var calOffsetMonths by remember { mutableIntStateOf(0) }
+    var showCustomRangeDialog by remember { mutableStateOf(false) }
     val displayCal = remember(calOffsetMonths) {
         (nowCal.clone() as Calendar).apply {
             set(Calendar.DAY_OF_MONTH, 1)
@@ -96,7 +100,14 @@ fun InsightsScreen(
         }
 
         item {
-            PeriodSelectorRow(selected = state.selectedPeriod, onSelect = onSelectPeriod)
+            PeriodSelectorRow(
+                selected = state.selectedPeriod,
+                customLabel = if (state.selectedPeriod == PeriodFilter.CUSTOM) analytics.range.label else null,
+                onSelect = { period ->
+                    if (period == PeriodFilter.CUSTOM) showCustomRangeDialog = true
+                    else onSelectPeriod(period)
+                }
+            )
         }
 
         // Category analysis
@@ -292,5 +303,17 @@ fun InsightsScreen(
                 }
             }
         }
+    }
+
+    if (showCustomRangeDialog) {
+        CustomDateRangeDialog(
+            initialStartMillis = state.customStartMillis,
+            initialEndMillis = state.customEndMillis,
+            onConfirm = { start, end ->
+                onSetCustomPeriod(start, end)
+                showCustomRangeDialog = false
+            },
+            onDismiss = { showCustomRangeDialog = false }
+        )
     }
 }

@@ -60,8 +60,10 @@ class ExpenseRepository(private val db: ExpenseDatabase) {
 
     suspend fun ensureDefaultsSeeded() {
         db.withTransaction {
-            if (db.categoryDao().getAll().isEmpty()) {
-                db.categoryDao().upsertAll(DefaultData.defaultCategories())
+            val existingCatIds = db.categoryDao().getAll().map { it.id }.toSet()
+            val missingDefaultCats = DefaultData.defaultCategories().filter { it.id !in existingCatIds }
+            if (missingDefaultCats.isNotEmpty()) {
+                db.categoryDao().upsertAll(missingDefaultCats)
             }
             if (db.merchantRuleDao().getAll().isEmpty()) {
                 db.merchantRuleDao().upsertAll(DefaultData.defaultMerchantRules())
@@ -233,12 +235,15 @@ class ExpenseRepository(private val db: ExpenseDatabase) {
             }
 
             if (createRuleForMerchant && updated.merchantDisplayName.isNotBlank()) {
-                val pattern = updated.merchantDisplayName.trim().uppercase().take(24)
+                val pattern = com.example.domain.SimilarTransactionMatcher.extractSuggestedRulePattern(
+                    updated.merchantDisplayName, updated.description
+                )
                 db.merchantRuleDao().upsert(
                     MerchantRuleEntity(
                         id = "rule_${UUID.randomUUID().toString().take(10)}",
                         matchPattern = pattern,
                         canonicalMerchantName = updated.merchantDisplayName.trim(),
+                        transactionType = updated.transactionType,
                         categoryId = updated.categoryId,
                         subcategoryId = updated.subcategoryId,
                         merchantType = updated.merchantType,
@@ -250,6 +255,102 @@ class ExpenseRepository(private val db: ExpenseDatabase) {
                 )
             }
         }
+    }
+
+    /**
+     * Applies the chosen category/type to the primary transaction AND any user-confirmed
+     * similar transactions in a single atomic batch, recording override protection and
+     * optionally saving a merchant rule so future SMS/CSV entries auto-categorize identically.
+     */
+    suspend fun bulkApplyCategoryAndRule(
+        transactionIds: List<String>,
+        type: TransactionType,
+        categoryId: String?,
+        subcategoryId: String?,
+        saveRule: Boolean,
+        rulePattern: String,
+        canonicalMerchantName: String? = null
+    ): Int {
+        val now = System.currentTimeMillis()
+        var updatedCount = 0
+        val resolvedCat = if (type.hidesSpendingCategory) null else categoryId
+        val resolvedSub = if (type.hidesSpendingCategory) null else subcategoryId
+
+        db.withTransaction {
+            for (id in transactionIds.distinct()) {
+                val old = db.transactionDao().getById(id) ?: continue
+                val existingOverrides = db.fieldOverrideDao().getForTransaction(id).associateBy { it.fieldName }
+                val patched = old.copy(
+                    transactionType = type.name,
+                    categoryId = resolvedCat,
+                    subcategoryId = resolvedSub,
+                    reviewStatus = ReviewStatus.CONFIRMED.name,
+                    reviewReason = null,
+                    updatedAt = now
+                )
+                val tracked = listOf(
+                    Triple("transactionType", old.transactionType, patched.transactionType),
+                    Triple("categoryId", old.categoryId.orEmpty(), patched.categoryId.orEmpty()),
+                    Triple("subcategoryId", old.subcategoryId.orEmpty(), patched.subcategoryId.orEmpty())
+                )
+                val overrides = mutableListOf<FieldOverrideEntity>()
+                val history = mutableListOf<TransactionEditHistoryEntity>()
+                for ((field, oldVal, newVal) in tracked) {
+                    if (oldVal != newVal) {
+                        val prev = existingOverrides[field]
+                        overrides.add(
+                            FieldOverrideEntity(
+                                transactionId = id,
+                                fieldName = field,
+                                detectedValue = prev?.detectedValue ?: oldVal,
+                                currentValue = newVal,
+                                isUserOverridden = true,
+                                pendingSourceValue = prev?.pendingSourceValue,
+                                lastChangedAt = now,
+                                changeOrigin = ChangeOrigin.USER.name
+                            )
+                        )
+                        history.add(
+                            TransactionEditHistoryEntity(
+                                id = "hist_${UUID.randomUUID().toString().take(10)}",
+                                transactionId = id,
+                                fieldName = field,
+                                oldValue = oldVal,
+                                newValue = newVal,
+                                changedAt = now,
+                                changeOrigin = ChangeOrigin.USER.name
+                            )
+                        )
+                    }
+                }
+                db.transactionDao().upsert(patched)
+                if (overrides.isNotEmpty()) db.fieldOverrideDao().upsertAll(overrides)
+                if (history.isNotEmpty()) db.editHistoryDao().insertAll(history)
+                updatedCount++
+            }
+
+            if (saveRule && rulePattern.trim().length >= 3) {
+                val normalizedPattern = rulePattern.trim().uppercase().take(24)
+                val existingRule = db.merchantRuleDao().getAll()
+                    .firstOrNull { it.matchPattern.equals(normalizedPattern, ignoreCase = true) }
+                db.merchantRuleDao().upsert(
+                    MerchantRuleEntity(
+                        id = existingRule?.id ?: "rule_${UUID.randomUUID().toString().take(10)}",
+                        matchPattern = normalizedPattern,
+                        canonicalMerchantName = canonicalMerchantName?.takeIf { it.isNotBlank() } ?: existingRule?.canonicalMerchantName,
+                        transactionType = type.name,
+                        categoryId = resolvedCat,
+                        subcategoryId = resolvedSub,
+                        merchantType = existingRule?.merchantType,
+                        purchaseChannel = existingRule?.purchaseChannel,
+                        paymentMethod = existingRule?.paymentMethod,
+                        enabled = true,
+                        createdAt = existingRule?.createdAt ?: now
+                    )
+                )
+            }
+        }
+        return updatedCount
     }
 
     suspend fun revertFieldToDetected(transactionId: String, fieldName: String) {
@@ -510,15 +611,18 @@ class ExpenseRepository(private val db: ExpenseDatabase) {
                     continue
                 }
 
-                // Apply merchant rule if matched
+                // Apply merchant rule FIRST (user-taught rules always beat built-in keywords!)
                 val matchedRule = rules.firstOrNull { rule ->
                     (rule.sourceConstraint == null || rule.sourceConstraint == SourceType.SMS.name) &&
                         (c.merchantDisplayName.contains(rule.matchPattern, ignoreCase = true) ||
                             c.snippet.contains(rule.matchPattern, ignoreCase = true))
                 }
 
+                val resolvedTypeEnum = matchedRule?.transactionType
+                    ?.let { runCatching { TransactionType.valueOf(it) }.getOrNull() }
+                    ?: c.transactionType
                 val resolvedMerchant = matchedRule?.canonicalMerchantName ?: c.merchantDisplayName
-                val isTransferLike = c.transactionType.hidesSpendingCategory
+                val isTransferLike = resolvedTypeEnum.hidesSpendingCategory
                 val resolvedCategory = when {
                     matchedRule?.categoryId != null -> matchedRule.categoryId
                     isTransferLike -> null
@@ -564,12 +668,20 @@ class ExpenseRepository(private val db: ExpenseDatabase) {
                     }
                     MatchOutcome.LIKELY_MATCH, MatchOutcome.NO_MATCH -> {
                         val isDupCandidate = dupCheck.outcome == MatchOutcome.LIKELY_MATCH
-                        val shouldReview = isDupCandidate || c.reviewReason != null || c.confidence < 0.72f
+                        val needsUserCat = !isTransferLike && resolvedCategory == null
+                        val effectiveReviewReason = when {
+                            isDupCandidate -> dupCheck.reason
+                            matchedRule != null && (matchedRule.categoryId != null || isTransferLike) -> null
+                            needsUserCat -> c.reviewReason ?: "Unclear — tap to choose category"
+                            else -> c.reviewReason
+                        }
+                        val shouldReview = isDupCandidate || effectiveReviewReason != null ||
+                            (matchedRule == null && c.confidence < 0.72f)
                         val newId = "txn_${UUID.randomUUID().toString().take(12)}"
                         val entity = TransactionEntity(
                             id = newId,
                             amountMinorUnits = c.amountMinorUnits,
-                            transactionType = c.transactionType.name,
+                            transactionType = resolvedTypeEnum.name,
                             categoryId = resolvedCategory,
                             subcategoryId = resolvedSubcat,
                             merchantDisplayName = resolvedMerchant,
@@ -588,8 +700,8 @@ class ExpenseRepository(private val db: ExpenseDatabase) {
                                 shouldReview -> ReviewStatus.NEEDS_REVIEW.name
                                 else -> ReviewStatus.CONFIRMED.name
                             },
-                            reviewReason = if (isDupCandidate) dupCheck.reason else c.reviewReason,
-                            parseConfidence = c.confidence,
+                            reviewReason = effectiveReviewReason,
+                            parseConfidence = if (matchedRule != null) maxOf(c.confidence, 0.96f) else c.confidence,
                             duplicateCandidateOfId = if (isDupCandidate) dupCheck.existingTransactionId else null,
                             isSampleData = false,
                             createdAt = now,
@@ -662,10 +774,15 @@ class ExpenseRepository(private val db: ExpenseDatabase) {
                 val matchedRule = rules.firstOrNull { rule ->
                     (rule.sourceConstraint == null || rule.sourceConstraint == txn.primarySource) &&
                         (parsed.merchantDisplayName.contains(rule.matchPattern, ignoreCase = true) ||
+                            txn.merchantDisplayName.contains(rule.matchPattern, ignoreCase = true) ||
                             rawBody.contains(rule.matchPattern, ignoreCase = true))
                 }
 
-                val newType = if ("transactionType" in lockedFields) txn.transactionType else parsed.transactionType.name
+                val newType = when {
+                    "transactionType" in lockedFields -> txn.transactionType
+                    matchedRule?.transactionType != null -> matchedRule.transactionType
+                    else -> parsed.transactionType.name
+                }
                 val newTypeEnum = runCatching { TransactionType.valueOf(newType) }.getOrDefault(TransactionType.OTHER)
                 val newAccountType = if ("accountType" in lockedFields) txn.accountType else parsed.accountType.name
                 val newAccountLabel = if ("accountLabel" in lockedFields || parsed.accountLabel.isBlank()) txn.accountLabel else parsed.accountLabel
@@ -679,7 +796,9 @@ class ExpenseRepository(private val db: ExpenseDatabase) {
                 } else when {
                     matchedRule?.categoryId != null -> matchedRule.categoryId
                     newTypeEnum.hidesSpendingCategory -> null
-                    else -> parsed.suggestedCategoryId ?: txn.categoryId
+                    parsed.suggestedCategoryId != null -> parsed.suggestedCategoryId
+                    txn.categoryId == "cat_misc" -> null // Clean out old silent Misc dump so it waits for user input!
+                    else -> txn.categoryId
                 }
                 val newSubCatId = if ("subcategoryId" in lockedFields) {
                     txn.subcategoryId
@@ -687,6 +806,18 @@ class ExpenseRepository(private val db: ExpenseDatabase) {
                     matchedRule?.subcategoryId != null -> matchedRule.subcategoryId
                     newTypeEnum.hidesSpendingCategory -> null
                     else -> parsed.suggestedSubcategoryId
+                }
+                val isClear = matchedRule != null || newTypeEnum.hidesSpendingCategory || newCatId != null
+                val newReviewStatus = when {
+                    txn.reviewStatus == ReviewStatus.IGNORED.name || txn.reviewStatus == ReviewStatus.DUPLICATE_CANDIDATE.name -> txn.reviewStatus
+                    "categoryId" in lockedFields -> txn.reviewStatus
+                    isClear -> ReviewStatus.CONFIRMED.name
+                    else -> ReviewStatus.NEEDS_REVIEW.name
+                }
+                val newReviewReason = when {
+                    newReviewStatus == ReviewStatus.CONFIRMED.name -> null
+                    newReviewStatus == ReviewStatus.NEEDS_REVIEW.name -> parsed.reviewReason ?: "Unclear — tap to choose category"
+                    else -> txn.reviewReason
                 }
 
                 val updated = txn.copy(
@@ -700,6 +831,9 @@ class ExpenseRepository(private val db: ExpenseDatabase) {
                     merchantType = newMerchantType,
                     categoryId = newCatId,
                     subcategoryId = newSubCatId,
+                    reviewStatus = newReviewStatus,
+                    reviewReason = newReviewReason,
+                    parseConfidence = if (matchedRule != null) 0.96f else parsed.confidence,
                     updatedAt = now
                 )
                 if (updated.copy(updatedAt = txn.updatedAt) != txn) {
@@ -840,23 +974,55 @@ class ExpenseRepository(private val db: ExpenseDatabase) {
                 }
 
                 val rule = rules.firstOrNull { row.description.contains(it.matchPattern, ignoreCase = true) }
+                val classified = TransactionClassifier.classify(
+                    sender = "CSV",
+                    body = row.description,
+                    extractedMerchant = row.description,
+                    bankLabel = "",
+                    accountLabel = "",
+                    isCredit = row.type == TransactionType.INCOME,
+                    isDebit = row.type != TransactionType.INCOME
+                )
+                val effectiveType = rule?.transactionType
+                    ?.let { runCatching { TransactionType.valueOf(it) }.getOrNull() }
+                    ?: if (row.type == TransactionType.EXPENSE && classified.transactionType.hidesSpendingCategory) classified.transactionType else row.type
+                val resolvedCat = when {
+                    rule?.categoryId != null -> rule.categoryId
+                    effectiveType.hidesSpendingCategory -> null
+                    effectiveType == TransactionType.INCOME -> "cat_income"
+                    else -> classified.categoryId
+                }
+                val resolvedSub = when {
+                    rule?.subcategoryId != null -> rule.subcategoryId
+                    effectiveType.hidesSpendingCategory -> null
+                    else -> classified.subcategoryId
+                }
+                val isClear = rule != null || effectiveType.hidesSpendingCategory || resolvedCat != null
                 val id = "txn_${UUID.randomUUID().toString().take(12)}"
                 val entity = TransactionEntity(
                     id = id,
                     amountMinorUnits = row.amountMinorUnits,
-                    transactionType = row.type.name,
-                    categoryId = rule?.categoryId ?: if (row.type == TransactionType.INCOME) "cat_income" else "cat_misc",
-                    subcategoryId = rule?.subcategoryId,
-                    merchantDisplayName = rule?.canonicalMerchantName ?: row.description.take(40),
-                    merchantType = rule?.merchantType ?: MerchantType.UNKNOWN.name,
+                    transactionType = effectiveType.name,
+                    categoryId = resolvedCat,
+                    subcategoryId = resolvedSub,
+                    merchantDisplayName = rule?.canonicalMerchantName ?: classified.merchantDisplayName.ifBlank { row.description.take(40) },
+                    merchantType = rule?.merchantType ?: classified.merchantType.name,
                     purchaseChannel = rule?.purchaseChannel ?: row.channel.name,
                     paymentMethod = rule?.paymentMethod ?: row.paymentMethod.name,
                     transactionAt = row.dateMillis,
                     detectedAt = now,
                     description = row.description,
                     primarySource = SourceType.STATEMENT.name,
-                    reviewStatus = if (dup.outcome == MatchOutcome.LIKELY_MATCH) ReviewStatus.DUPLICATE_CANDIDATE.name else ReviewStatus.NEEDS_REVIEW.name,
-                    reviewReason = if (dup.outcome == MatchOutcome.LIKELY_MATCH) dup.reason else "Imported from CSV statement",
+                    reviewStatus = when {
+                        dup.outcome == MatchOutcome.LIKELY_MATCH -> ReviewStatus.DUPLICATE_CANDIDATE.name
+                        isClear -> ReviewStatus.CONFIRMED.name
+                        else -> ReviewStatus.NEEDS_REVIEW.name
+                    },
+                    reviewReason = when {
+                        dup.outcome == MatchOutcome.LIKELY_MATCH -> dup.reason
+                        isClear -> null
+                        else -> "Unclear — tap to choose category"
+                    },
                     duplicateCandidateOfId = if (dup.outcome == MatchOutcome.LIKELY_MATCH) dup.existingTransactionId else null,
                     createdAt = now,
                     updatedAt = now
@@ -883,7 +1049,8 @@ class ExpenseRepository(private val db: ExpenseDatabase) {
 
     private fun guessCategoryId(c: ParsedSmsCandidate): String? = when (c.transactionType) {
         TransactionType.INCOME -> "cat_income"
-        TransactionType.FEE, TransactionType.INVESTMENT -> "cat_financial"
+        TransactionType.FEE -> "cat_financial"
+        TransactionType.INVESTMENT -> "cat_gold"
         TransactionType.SELF_TRANSFER, TransactionType.CARD_BILL_PAYMENT, TransactionType.TRANSFER, TransactionType.CASH_WITHDRAWAL -> null
         else -> when (c.merchantType) {
             MerchantType.SUPERMARKET -> "cat_groceries"
@@ -894,7 +1061,7 @@ class ExpenseRepository(private val db: ExpenseDatabase) {
             MerchantType.PHARMACY -> "cat_health"
             MerchantType.SUBSCRIPTION -> "cat_entertainment"
             MerchantType.EDUCATION -> "cat_education"
-            else -> "cat_misc"
+            else -> null // Wait for user input when uncertain — never dump into Miscellaneous!
         }
     }
 

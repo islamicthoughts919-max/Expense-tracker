@@ -23,10 +23,13 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -56,6 +59,8 @@ import com.example.data.model.TransactionType
 import com.example.domain.CurrencyFormatter
 import com.example.domain.EvidenceInsight
 import com.example.ui.components.CategoryRingRow
+import com.example.ui.components.CustomDateRangeDialog
+import com.example.ui.components.DateRangeSheet
 import com.example.ui.components.EmptyStatePanel
 import com.example.ui.components.FrostedCircleButton
 import com.example.ui.components.FrostedSearchPill
@@ -72,6 +77,7 @@ import com.example.ui.viewmodel.MainUiState
 fun HomeScreen(
     state: MainUiState,
     onSelectPeriod: (PeriodFilter) -> Unit,
+    onSetCustomPeriod: (Long, Long) -> Unit,
     onSyncNow: () -> Unit,
     onOpenSyncCenter: () -> Unit,
     onOpenReviewInbox: () -> Unit,
@@ -89,16 +95,21 @@ fun HomeScreen(
     val splitTxnIds = remember(state.splits) { state.splits.map { it.transactionId }.toSet() }
     val smsState = state.syncStates.firstOrNull { it.sourceType == SourceType.SMS.name }
     var searchQuery by remember { mutableStateOf("") }
+    var showDateSheet by remember { mutableStateOf(false) }
+    var showCustomRangeDialog by remember { mutableStateOf(false) }
 
-    val displayedTxns = remember(state.transactions, searchQuery) {
+    val displayedTxns = remember(state.transactions, searchQuery, analytics.range.startMillis, analytics.range.endMillis) {
         val q = searchQuery.trim().lowercase()
-        val base = if (q.isEmpty()) state.transactions else state.transactions.filter { t ->
+        val inPeriod = state.transactions.filter {
+            it.transactionAt in analytics.range.startMillis..analytics.range.endMillis
+        }
+        val base = if (q.isEmpty()) inPeriod else inPeriod.filter { t ->
             t.merchantDisplayName.lowercase().contains(q) ||
                 t.accountLabel.lowercase().contains(q) ||
                 t.description.lowercase().contains(q) ||
                 (catMap[t.categoryId]?.name?.lowercase()?.contains(q) == true)
         }
-        base.take(10)
+        base.sortedByDescending { it.transactionAt }.take(15)
     }
 
     val groupedByDate = remember(displayedTxns) {
@@ -181,11 +192,27 @@ fun HomeScreen(
                             ),
                             color = MaterialTheme.colorScheme.onBackground
                         )
-                        Text(
-                            text = "Cash Flow · ${analytics.range.label}",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable { showDateSheet = true }
+                                .padding(vertical = 2.dp)
+                                .testTag("home_date_range_subtitle")
+                        ) {
+                            Text(
+                                text = "Cash Flow · ${analytics.range.label}",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Spacer(Modifier.width(2.dp))
+                            Icon(
+                                imageVector = Icons.Rounded.KeyboardArrowDown,
+                                contentDescription = "Change date range",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
                     }
 
                     // Compact sync button
@@ -286,16 +313,16 @@ fun HomeScreen(
             )
         }
 
-        // Frosted Pill Period Switcher (Last month / This month / This week)
+        // Frosted Pill Period Switcher + Date Range Picker
         item {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.Center,
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                val quickPeriods = listOf(PeriodFilter.LAST_MONTH, PeriodFilter.THIS_MONTH, PeriodFilter.THIS_YEAR)
+                val quickPeriods = listOf(PeriodFilter.LAST_MONTH, PeriodFilter.THIS_MONTH)
                 quickPeriods.forEach { period ->
                     val selected = state.selectedPeriod == period
                     Box(
@@ -315,7 +342,7 @@ fun HomeScreen(
                                 } else Modifier
                             )
                             .clickable { onSelectPeriod(period) }
-                            .padding(horizontal = 18.dp, vertical = 9.dp)
+                            .padding(horizontal = 16.dp, vertical = 10.dp)
                             .testTag("period_${period.name.lowercase()}")
                     ) {
                         Text(
@@ -323,6 +350,99 @@ fun HomeScreen(
                             style = MaterialTheme.typography.labelLarge,
                             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
                             color = if (selected) MaterialTheme.colorScheme.onBackground else ext.textTertiary
+                        )
+                    }
+                }
+
+                // Full Date Range button (Today / Week / Year / Custom From–To)
+                val isOtherRange = state.selectedPeriod != PeriodFilter.LAST_MONTH && state.selectedPeriod != PeriodFilter.THIS_MONTH
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .then(
+                            if (isOtherRange) {
+                                Modifier
+                                    .shadow(
+                                        elevation = if (ext.isDark) 6.dp else 8.dp,
+                                        shape = RoundedCornerShape(50),
+                                        ambientColor = Color.Black.copy(alpha = 0.08f),
+                                        spotColor = Color.Black.copy(alpha = 0.08f)
+                                    )
+                                    .background(ext.glassSurfaceStrong)
+                                    .border(1.dp, ext.cardTopHighlight, RoundedCornerShape(50))
+                            } else {
+                                Modifier
+                                    .background(ext.glassSurface.copy(alpha = 0.72f))
+                                    .border(1.dp, ext.cardBorder.copy(alpha = 0.6f), RoundedCornerShape(50))
+                            }
+                        )
+                        .clickable { showDateSheet = true }
+                        .padding(horizontal = 14.dp, vertical = 10.dp)
+                        .testTag("home_date_range_button")
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = Icons.Rounded.CalendarMonth,
+                            contentDescription = "Choose date range",
+                            tint = if (isOtherRange) ext.income else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(Modifier.width(5.dp))
+                        Text(
+                            text = if (isOtherRange) analytics.range.label else "Dates",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = if (isOtherRange) FontWeight.SemiBold else FontWeight.Medium,
+                            color = if (isOtherRange) MaterialTheme.colorScheme.onBackground else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+        }
+
+        // Calm, clear prompt when uncertain transactions are waiting for user input
+        if (analytics.needsReviewCount > 0) {
+            item {
+                VaultCard(
+                    onClick = onOpenReviewInbox,
+                    backgroundColor = ext.warningContainer.copy(alpha = if (ext.isDark) 0.45f else 0.78f),
+                    cornerRadius = 22.dp,
+                    contentPadding = 14.dp,
+                    modifier = Modifier
+                        .padding(horizontal = 16.dp)
+                        .testTag("home_needs_input_card")
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(36.dp)
+                                .clip(CircleShape)
+                                .background(ext.warning.copy(alpha = 0.18f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(Icons.Rounded.WarningAmber, null, tint = ext.warning, modifier = Modifier.size(18.dp))
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "${analytics.needsReviewCount} transaction${if (analytics.needsReviewCount == 1) "" else "s"} need your input",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = "Tap to categorize quickly — we'll learn for next time",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Icon(
+                            Icons.AutoMirrored.Rounded.ArrowForward,
+                            contentDescription = "Review",
+                            tint = ext.warning,
+                            modifier = Modifier.size(18.dp)
                         )
                     }
                 }
@@ -525,6 +645,29 @@ fun HomeScreen(
                 }
             }
         }
+    }
+
+    if (showDateSheet) {
+        DateRangeSheet(
+            selectedPeriod = state.selectedPeriod,
+            customStartMillis = state.customStartMillis,
+            customEndMillis = state.customEndMillis,
+            onSelectPreset = onSelectPeriod,
+            onOpenCustomPicker = { showCustomRangeDialog = true },
+            onDismiss = { showDateSheet = false }
+        )
+    }
+
+    if (showCustomRangeDialog) {
+        CustomDateRangeDialog(
+            initialStartMillis = state.customStartMillis,
+            initialEndMillis = state.customEndMillis,
+            onConfirm = { start, end ->
+                onSetCustomPeriod(start, end)
+                showCustomRangeDialog = false
+            },
+            onDismiss = { showCustomRangeDialog = false }
+        )
     }
 }
 

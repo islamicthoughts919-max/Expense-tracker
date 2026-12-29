@@ -12,6 +12,7 @@ import com.example.domain.AnalyticsEngine
 import com.example.domain.CurrencyFormatter
 import com.example.domain.DuplicateMatcher
 import com.example.domain.MatchOutcome
+import com.example.domain.SimilarTransactionMatcher
 import com.example.domain.SmsParser
 import com.example.domain.TransactionClassifier
 import org.junit.Assert.assertEquals
@@ -222,5 +223,167 @@ class ExpenseEngineUnitTest {
         assertEquals(1500_00L, grocTotal)
         assertEquals(500_00L, houseTotal)
         assertTrue(result.categoryBreakdown.sumOf { it.amountMinorUnits } == result.grossExpenseMinor)
+    }
+
+    @Test
+    fun smsParserRecognizesIndiaAndHyderabadKeywordsClearly() {
+        val now = 1_700_000_000_000L
+        val chickenUpi = SmsParser.parse(
+            "hy1", "VK-HDFCBK",
+            "Rs.380.00 debited from A/c XX4821 to srisaichicken@ybl via UPI Ref 111122223333.",
+            now
+        )
+        assertNotNull(chickenUpi)
+        assertEquals("cat_groceries", chickenUpi!!.suggestedCategoryId)
+        assertEquals("sub_meat", chickenUpi.suggestedSubcategoryId)
+        assertNull(chickenUpi.reviewReason)
+
+        val pharmaUpi = SmsParser.parse(
+            "hy2", "VK-ICICIB",
+            "Rs.620.00 debited from A/c XX9012 to balajipharma@paytm via UPI Ref 222233334444.",
+            now
+        )
+        assertNotNull(pharmaUpi)
+        assertEquals("cat_health", pharmaUpi!!.suggestedCategoryId)
+        assertEquals("sub_pharmacy", pharmaUpi.suggestedSubcategoryId)
+        assertNull(pharmaUpi.reviewReason)
+
+        val hospital = SmsParser.parse(
+            "hy3", "VK-HDFCBK",
+            "Spent Rs.1,500.00 on HDFC Bank Card x4821 at YASHODA HOSPITAL on 29-12-26.",
+            now
+        )
+        assertNotNull(hospital)
+        assertEquals("cat_health", hospital!!.suggestedCategoryId)
+        assertEquals("sub_hospital", hospital.suggestedSubcategoryId)
+
+        val diagnostics = SmsParser.parse(
+            "hy4", "VK-HDFCBK",
+            "Rs.950.00 debited from A/c XX4821 to VIJAYA DIAGNOSTIC via UPI Ref 333344445555.",
+            now
+        )
+        assertNotNull(diagnostics)
+        assertEquals("cat_health", diagnostics!!.suggestedCategoryId)
+        assertEquals("sub_diagnostics", diagnostics.suggestedSubcategoryId)
+
+        val supermarket = SmsParser.parse(
+            "hy5", "VK-HDFCBK",
+            "Spent Rs.2,400.00 on HDFC Bank Card x4821 at RATNADEEP SUPERMARKET on 29-12-26.",
+            now
+        )
+        assertNotNull(supermarket)
+        assertEquals("cat_groceries", supermarket!!.suggestedCategoryId)
+        assertEquals("sub_supermarket", supermarket.suggestedSubcategoryId)
+
+        val electricity = SmsParser.parse(
+            "hy6", "VK-HDFCBK",
+            "Rs.1,840.00 debited from A/c XX4821 towards TSSPDCL electricity bill via UPI Ref 444455556666.",
+            now
+        )
+        assertNotNull(electricity)
+        assertEquals("cat_bills", electricity!!.suggestedCategoryId)
+
+        val digitalGold = SmsParser.parse(
+            "hy7", "VK-HDFCBK",
+            "Rs.100.00 debited from A/c XX4821 to JAR APP via UPI Ref 555566667777.",
+            now
+        )
+        assertNotNull(digitalGold)
+        assertEquals(TransactionType.INVESTMENT, digitalGold!!.transactionType)
+        assertEquals("cat_gold", digitalGold.suggestedCategoryId)
+        assertEquals("sub_gold_jewellery", digitalGold.suggestedSubcategoryId)
+    }
+
+    @Test
+    fun unclearDebitsWaitForUserInputInsteadOfMiscAndShortTokensDoNotFalsePositive() {
+        val now = 1_700_000_000_000L
+        val unclear = SmsParser.parse(
+            "unk1", "VK-HDFCBK",
+            "Rs.450.00 debited from A/c XX4821 to RAMESH TRADERS via UPI Ref 666677778888.",
+            now
+        )
+        assertNotNull(unclear)
+        assertEquals(TransactionType.EXPENSE, unclear!!.transactionType)
+        assertNull(unclear.suggestedCategoryId)
+        assertNotNull(unclear.reviewReason)
+
+        val serviceMsg = SmsParser.parse(
+            "wb1", "VK-HDFCBK",
+            "Rs.700.00 debited from A/c XX4821 to GENERAL SERVICE ADDRESS ACTIVITY UPGRADE via UPI Ref 777788889999.",
+            now
+        )
+        assertNotNull(serviceMsg)
+        assertNull(serviceMsg!!.suggestedCategoryId)
+        assertNotNull(serviceMsg.reviewReason)
+    }
+
+    @Test
+    fun similarTransactionMatcherFindsDailyGoldAndExcludesAlreadyCategorized() {
+        val now = 1_700_000_000_000L
+        val target = TransactionEntity(
+            id = "g1",
+            amountMinorUnits = 100_00L,
+            transactionType = TransactionType.EXPENSE.name,
+            merchantDisplayName = "Jar Gold Saving",
+            description = "jar@ybl",
+            categoryId = null,
+            transactionAt = now,
+            detectedAt = now
+        )
+        val sameMerchantSimilarAmt = TransactionEntity(
+            id = "g2",
+            amountMinorUnits = 100_00L,
+            transactionType = TransactionType.EXPENSE.name,
+            merchantDisplayName = "Jar Gold Saving",
+            description = "jar@ybl",
+            categoryId = null,
+            transactionAt = now - 86_400_000L,
+            detectedAt = now - 86_400_000L
+        )
+        val sharedKeywordCloseAmt = TransactionEntity(
+            id = "g3",
+            amountMinorUnits = 120_00L,
+            transactionType = TransactionType.EXPENSE.name,
+            merchantDisplayName = "Jar Daily Gold",
+            description = "jargold@okaxis",
+            categoryId = null,
+            transactionAt = now - 2 * 86_400_000L,
+            detectedAt = now - 2 * 86_400_000L
+        )
+        val alreadyUpdated = TransactionEntity(
+            id = "g4",
+            amountMinorUnits = 100_00L,
+            transactionType = TransactionType.INVESTMENT.name,
+            merchantDisplayName = "Jar Gold Saving",
+            description = "jar@ybl",
+            categoryId = "cat_gold",
+            subcategoryId = "sub_gold_jewellery",
+            transactionAt = now - 3 * 86_400_000L,
+            detectedAt = now - 3 * 86_400_000L
+        )
+        val unrelated = TransactionEntity(
+            id = "u1",
+            amountMinorUnits = 640_00L,
+            transactionType = TransactionType.EXPENSE.name,
+            merchantDisplayName = "Swiggy",
+            description = "swiggy@ybl",
+            categoryId = "cat_food",
+            transactionAt = now - 4 * 86_400_000L,
+            detectedAt = now - 4 * 86_400_000L
+        )
+
+        val matches = SimilarTransactionMatcher.findSimilar(
+            target = target,
+            allTransactions = listOf(target, sameMerchantSimilarAmt, sharedKeywordCloseAmt, alreadyUpdated, unrelated),
+            newType = TransactionType.INVESTMENT.name,
+            newCategoryId = "cat_gold",
+            newSubcategoryId = "sub_gold_jewellery"
+        )
+        val matchIds = matches.map { it.transaction.id }
+        assertTrue(matchIds.contains("g2"))
+        assertTrue(matchIds.contains("g3"))
+        assertFalse(matchIds.contains("g1"))
+        assertFalse(matchIds.contains("g4"))
+        assertFalse(matchIds.contains("u1"))
     }
 }

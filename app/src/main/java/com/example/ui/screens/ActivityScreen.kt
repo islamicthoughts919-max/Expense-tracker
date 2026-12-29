@@ -20,6 +20,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.FilterList
 import androidx.compose.material.icons.rounded.ReceiptLong
@@ -57,7 +58,11 @@ import com.example.data.model.SortOrder
 import com.example.data.model.SourceType
 import com.example.data.model.TransactionFilters
 import com.example.data.model.TransactionType
+import com.example.data.model.PeriodFilter
+import com.example.domain.AnalyticsEngine
 import com.example.domain.CurrencyFormatter
+import com.example.ui.components.CustomDateRangeDialog
+import com.example.ui.components.DateRangeSheet
 import com.example.ui.components.EmptyStatePanel
 import com.example.ui.components.TransactionRow
 import com.example.ui.components.VaultCard
@@ -81,6 +86,11 @@ fun ActivityScreen(
     val splitTxnIds = state.splits.map { it.transactionId }.toSet()
     var showFilterSheet by remember { mutableStateOf(false) }
     var showSortMenu by remember { mutableStateOf(false) }
+    var showDateSheet by remember { mutableStateOf(false) }
+    var showCustomRangeDialog by remember { mutableStateOf(false) }
+    var activeDatePreset by remember(state.filters.customStartMillis, state.filters.customEndMillis) {
+        mutableStateOf<PeriodFilter?>(null)
+    }
 
     val grouped = remember(filteredTransactions) {
         filteredTransactions.groupBy { CurrencyFormatter.formatMediumDate(it.transactionAt) }
@@ -181,24 +191,39 @@ fun ActivityScreen(
 
         Spacer(Modifier.height(10.dp))
 
-        // Active filter chips strip
-        if (state.filters.activeFilterCount > 0) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
+        // Quick date range & active filter chips strip
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            val hasDateFilter = state.filters.customStartMillis != null || state.filters.customEndMillis != null
+            val dateLabel = if (hasDateFilter) {
+                val s = state.filters.customStartMillis?.let { CurrencyFormatter.formatShortDate(it) } ?: "Any"
+                val e = state.filters.customEndMillis?.let { CurrencyFormatter.formatShortDate(it) } ?: "Today"
+                "$s – $e"
+            } else {
+                "All dates"
+            }
+            FilterChip(
+                selected = hasDateFilter,
+                onClick = { showDateSheet = true },
+                label = { Text(dateLabel) },
+                leadingIcon = { Icon(Icons.Rounded.CalendarMonth, contentDescription = "Date range", modifier = Modifier.size(16.dp)) },
+                modifier = Modifier.testTag("activity_date_range_chip")
+            )
+            if (state.filters.activeFilterCount > 0) {
                 TextButton(onClick = onClearFilters) {
-                    Text("Clear filters (${state.filters.activeFilterCount})")
+                    Text("Clear (${state.filters.activeFilterCount})")
                 }
-                state.filters.merchant?.let { m ->
-                    Text("Merchant: $m", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
-                }
-                state.filters.categoryId?.let { cid ->
-                    Text(catMap[cid]?.name ?: "Category", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
-                }
+            }
+            state.filters.merchant?.let { m ->
+                Text(m, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+            }
+            state.filters.categoryId?.let { cid ->
+                Text(catMap[cid]?.name ?: "Category", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
             }
         }
 
@@ -379,5 +404,38 @@ fun ActivityScreen(
                 }
             }
         }
+    }
+
+    if (showDateSheet) {
+        DateRangeSheet(
+            selectedPeriod = activeDatePreset,
+            customStartMillis = state.filters.customStartMillis,
+            customEndMillis = state.filters.customEndMillis,
+            includeAllDatesOption = true,
+            onSelectAllDates = {
+                activeDatePreset = null
+                onUpdateFilters { it.copy(customStartMillis = null, customEndMillis = null) }
+            },
+            onSelectPreset = { preset ->
+                activeDatePreset = preset
+                val range = AnalyticsEngine.computePeriodRange(preset)
+                onUpdateFilters { it.copy(customStartMillis = range.startMillis, customEndMillis = range.endMillis) }
+            },
+            onOpenCustomPicker = { showCustomRangeDialog = true },
+            onDismiss = { showDateSheet = false }
+        )
+    }
+
+    if (showCustomRangeDialog) {
+        CustomDateRangeDialog(
+            initialStartMillis = state.filters.customStartMillis,
+            initialEndMillis = state.filters.customEndMillis,
+            onConfirm = { start, end ->
+                activeDatePreset = PeriodFilter.CUSTOM
+                onUpdateFilters { it.copy(customStartMillis = start, customEndMillis = end) }
+                showCustomRangeDialog = false
+            },
+            onDismiss = { showCustomRangeDialog = false }
+        )
     }
 }

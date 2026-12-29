@@ -53,7 +53,11 @@ import com.example.data.model.MerchantType
 import com.example.data.model.PaymentMethod
 import com.example.data.model.PurchaseChannel
 import com.example.data.model.TransactionType
+import com.example.data.db.TransactionEntity
 import com.example.domain.CurrencyFormatter
+import com.example.domain.SimilarMatch
+import com.example.domain.SimilarTransactionMatcher
+import com.example.ui.components.SimilarTransactionsDialog
 import com.example.ui.components.VaultCard
 import com.example.ui.viewmodel.ExpenseViewModel
 import com.example.ui.viewmodel.MainUiState
@@ -90,6 +94,7 @@ fun TransactionEditScreen(
     var createRule by remember { mutableStateOf(false) }
     var amountError by remember { mutableStateOf<String?>(null) }
     var showDatePicker by remember { mutableStateOf(false) }
+    var pendingBulkSave by remember { mutableStateOf<Pair<TransactionEntity, List<SimilarMatch>>?>(null) }
 
     LaunchedEffect(existing?.id) {
         if (existing != null) {
@@ -396,7 +401,20 @@ fun TransactionEditScreen(
                                 notes = notes.trim(),
                                 tagsCsv = tagsCsv.trim()
                             )
-                            viewModel.updateTransaction(updated, createRule) { onSaved(updated.id) }
+                            val similar = if (existing.categoryId != finalCat || existing.subcategoryId != finalSub || existing.transactionType != type.name) {
+                                SimilarTransactionMatcher.findSimilar(
+                                    target = updated,
+                                    allTransactions = state.transactions,
+                                    newType = type.name,
+                                    newCategoryId = finalCat,
+                                    newSubcategoryId = finalSub
+                                )
+                            } else emptyList()
+                            if (similar.isNotEmpty()) {
+                                pendingBulkSave = updated to similar
+                            } else {
+                                viewModel.updateTransaction(updated, createRule) { onSaved(updated.id) }
+                            }
                         } else {
                             viewModel.createManualTransaction(
                                 amountMinorUnits = minor,
@@ -451,5 +469,37 @@ fun TransactionEditScreen(
         ) {
             DatePicker(state = pickerState)
         }
+    }
+
+    pendingBulkSave?.let { (updated, similar) ->
+        val catMap = remember(state.categories) { state.categories.associateBy { it.id } }
+        val uType = runCatching { TransactionType.valueOf(updated.transactionType) }.getOrDefault(TransactionType.EXPENSE)
+        val targetLabel = if (uType.hidesSpendingCategory) uType.label else (catMap[updated.categoryId]?.name ?: uType.label)
+        val rulePattern = SimilarTransactionMatcher.extractSuggestedRulePattern(updated.merchantDisplayName, updated.description)
+        SimilarTransactionsDialog(
+            targetLabel = targetLabel,
+            similarMatches = similar,
+            categories = state.categories,
+            onApplyAll = {
+                pendingBulkSave = null
+                viewModel.updateTransaction(updated, true) {
+                    viewModel.applyCategoryToTransactions(
+                        transactionIds = similar.map { it.transaction.id },
+                        type = uType,
+                        categoryId = updated.categoryId,
+                        subcategoryId = updated.subcategoryId,
+                        saveRule = true,
+                        rulePattern = rulePattern,
+                        canonicalMerchantName = updated.merchantDisplayName,
+                        onDone = { onSaved(updated.id) }
+                    )
+                }
+            },
+            onOnlyThisOne = {
+                pendingBulkSave = null
+                viewModel.updateTransaction(updated, createRule) { onSaved(updated.id) }
+            },
+            onDismiss = { pendingBulkSave = null }
+        )
     }
 }

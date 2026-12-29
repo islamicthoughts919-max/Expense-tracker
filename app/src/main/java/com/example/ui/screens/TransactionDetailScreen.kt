@@ -223,7 +223,7 @@ fun TransactionDetailScreen(
                         type == TransactionType.CARD_BILL_PAYMENT -> "Card Bill Payment (no double-counting)"
                         type == TransactionType.TRANSFER -> "Transfer (excluded from spending)"
                         type == TransactionType.CASH_WITHDRAWAL -> "ATM Cash Withdrawal"
-                        else -> catMap[current.categoryId]?.name ?: "Uncategorised"
+                        else -> catMap[current.categoryId]?.name ?: "Needs category"
                     }
                     DetailProp("Category", categoryDisplay, overriddenMap.containsKey("categoryId"))
                     if (!type.hidesSpendingCategory) {
