@@ -2,22 +2,18 @@ name: Build ExpenseLens APK
 
 on:
   push:
-    branches: [ main, master ]
-    tags: [ 'v*' ]
-  pull_request:
-    branches: [ main, master ]
+    branches:
+      - main
+      - master
+    tags:
+      - 'v*'
   workflow_dispatch:
-    inputs:
-      create_release:
-        description: 'Publish APK as a GitHub Release'
-        type: boolean
-        default: false
 
 permissions:
   contents: write
 
 jobs:
-  build-android:
+  build:
     runs-on: ubuntu-latest
 
     steps:
@@ -33,24 +29,20 @@ jobs:
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
 
-      - name: Accept SDK licenses & install API 37 platform
+      - name: Install Android SDK 37
         run: |
           yes | sdkmanager --licenses || true
           sdkmanager "platform-tools" "platforms;android-37.0" "build-tools;37.0.0" || true
 
-      - name: Set up Gradle cache
+      - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Ensure Gradle wrapper is executable
+      - name: Make gradlew executable
         run: chmod +x ./gradlew
 
-      - name: Provide debug signing keystore
-        env:
-          DEBUG_KEYSTORE_BASE64: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
+      - name: Generate debug keystore
         run: |
-          if [ -n "$DEBUG_KEYSTORE_BASE64" ]; then
-            echo "$DEBUG_KEYSTORE_BASE64" | base64 -d > debug.keystore
-          elif [ ! -f debug.keystore ]; then
+          if [ ! -f debug.keystore ]; then
             keytool -genkeypair -v \
               -keystore debug.keystore \
               -storepass android \
@@ -68,7 +60,7 @@ jobs:
       - name: Build Debug APK
         run: ./gradlew :app:assembleDebug --no-daemon --stacktrace
 
-      - name: Rename APK for download
+      - name: Copy APK
         run: |
           cp app/build/outputs/apk/debug/app-debug.apk ExpenseLens-debug.apk
           ls -lh ExpenseLens-debug.apk
@@ -81,29 +73,23 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
-      - name: Build Signed Release APK (when release secrets exist)
-        if: ${{ startsWith(github.ref, 'refs/tags/v') || inputs.create_release }}
-        env:
-          RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
-          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
-          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+      - name: Prepare release metadata
+        id: meta
+        if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
         run: |
-          if [ -n "$RELEASE_KEYSTORE_BASE64" ]; then
-            echo "$RELEASE_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/my-upload-key.jks"
-            KEYSTORE_PATH="$RUNNER_TEMP/my-upload-key.jks" ./gradlew :app:assembleRelease --no-daemon
-            cp app/build/outputs/apk/release/app-release.apk ExpenseLens-release.apk
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            echo "tag=${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
+            echo "title=ExpenseLens ${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
           else
-            echo "No RELEASE_KEYSTORE_BASE64 secret configured; skipping signed release APK."
+            echo "tag=build-${GITHUB_RUN_NUMBER}" >> "$GITHUB_OUTPUT"
+            echo "title=ExpenseLens Build ${GITHUB_RUN_NUMBER}" >> "$GITHUB_OUTPUT"
           fi
 
       - name: Publish GitHub Release
-        if: ${{ startsWith(github.ref, 'refs/tags/v') || inputs.create_release }}
+        if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || format('build-{0}', github.run_number) }}
-          name: ExpenseLens ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || format('Build #{0}', github.run_number) }}
-          files: |
-            ExpenseLens-debug.apk
-            ExpenseLens-release.apk
-          fail_on_unmatched_files: false
+          tag_name: "${{ steps.meta.outputs.tag }}"
+          name: "${{ steps.meta.outputs.title }}"
+          files: ExpenseLens-debug.apk
           generate_release_notes: true

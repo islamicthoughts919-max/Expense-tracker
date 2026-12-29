@@ -22,7 +22,7 @@ A private, local-first Android expense tracker built with **Kotlin**, **Jetpack 
 
 ### Creating a permanent GitHub Release
 
-- **Manual**: Go to **Actions → Build ExpenseLens APK → Run workflow**, check **Publish APK as a GitHub Release**, and click **Run workflow**.
+- **Manual**: Go to **Actions → Build ExpenseLens APK → Run workflow** to build and publish a downloadable GitHub Release automatically.
 - **By Tag**: Push a version tag like `git tag v1.0.0 && git push origin v1.0.0`.
 
 ## Building locally
