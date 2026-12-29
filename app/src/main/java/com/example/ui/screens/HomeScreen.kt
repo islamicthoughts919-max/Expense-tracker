@@ -21,15 +21,21 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.outlined.Notifications
+import androidx.compose.material.icons.rounded.AccountBalance
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CalendarMonth
+import androidx.compose.material.icons.rounded.CreditCard
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.WarningAmber
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import com.example.data.model.AccountType
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -87,7 +93,10 @@ fun HomeScreen(
     onFilterByChannel: (PurchaseChannel) -> Unit,
     onFilterByDay: (Long, Long) -> Unit,
     onOpenActivity: () -> Unit,
-    onOpenInsights: () -> Unit
+    onOpenInsights: () -> Unit,
+    onOpenAccounts: () -> Unit = {},
+    onOpenAccountDetail: (String) -> Unit = {},
+    onOpenBills: () -> Unit = {}
 ) {
     val ext = ExpenseTheme.extended
     val analytics = state.analytics
@@ -116,8 +125,19 @@ fun HomeScreen(
         displayedTxns.groupBy { CurrencyFormatter.formatMediumDate(it.transactionAt) }
     }
 
-    val scheduledCount = analytics.recurringCandidates.size
-    val scheduledTotal = analytics.recurringCandidates.sumOf { it.averageAmountMinorUnits }
+    val trackedBills = remember(state.billReminders) {
+        val now = System.currentTimeMillis()
+        state.billReminders.filter { it.enabled && !it.isPaidThisCycle && (it.nextDueAt - now) <= 30L * 86_400_000L }
+    }
+    val scheduledCount = if (trackedBills.isNotEmpty()) trackedBills.size else analytics.recurringCandidates.size
+    val scheduledTotal = if (trackedBills.isNotEmpty()) {
+        trackedBills.sumOf { it.amountMinorUnits }
+    } else {
+        analytics.recurringCandidates.sumOf { it.averageAmountMinorUnits }
+    }
+    val savingsRatePct = if (analytics.incomeMinor > 0L) {
+        (((analytics.incomeMinor - analytics.netExpenseMinor).toFloat() / analytics.incomeMinor.toFloat()) * 100f).toInt()
+    } else null
 
     LazyColumn(
         modifier = Modifier
@@ -467,53 +487,150 @@ fun HomeScreen(
             }
         }
 
-        // Frosted Scheduled / Recurring Summary Card (matching screenshot!)
-        if (scheduledCount > 0) {
+        // Cards & Bank Accounts horizontal strip (1 tap to view all expenses for any card/account)
+        if (state.accountSummaries.isNotEmpty()) {
             item {
-                VaultCard(
-                    onClick = onOpenInsights,
-                    cornerRadius = 26.dp,
-                    contentPadding = 18.dp,
-                    modifier = Modifier.padding(horizontal = 16.dp)
-                ) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 20.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
+                        Text(
+                            text = "Cards & Accounts",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onBackground
+                        )
+                        Text(
+                            text = "See all",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable { onOpenAccounts() }
+                                .padding(horizontal = 6.dp, vertical = 4.dp)
+                                .testTag("home_accounts_see_all")
+                        )
+                    }
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        items(state.accountSummaries.take(6), key = { it.key }) { acc ->
+                            val isCard = acc.accountType == AccountType.CREDIT_CARD
+                            VaultCard(
+                                onClick = { onOpenAccountDetail(acc.key) },
+                                cornerRadius = 20.dp,
+                                contentPadding = 12.dp,
+                                modifier = Modifier.width(154.dp)
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(
+                                        imageVector = if (isCard) Icons.Rounded.CreditCard else Icons.Rounded.AccountBalance,
+                                        contentDescription = null,
+                                        tint = if (isCard) ext.expense else MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(
+                                        text = acc.displayLabel,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1
+                                    )
+                                }
+                                Spacer(Modifier.height(6.dp))
+                                Text(
+                                    text = CurrencyFormatter.format(acc.totalSpendMinor, showDecimals = false),
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = "${acc.transactionCount} txn${if (acc.transactionCount == 1) "" else "s"} · ${acc.accountType.shortLabel}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = ext.textTertiary,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Pro Health Strip: Bills & EMIs shortcut + Savings Rate
+        item {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                VaultCard(
+                    onClick = onOpenBills,
+                    cornerRadius = 22.dp,
+                    contentPadding = 14.dp,
+                    modifier = Modifier.weight(1f).testTag("home_bills_card")
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
                         Box(
                             modifier = Modifier
-                                .size(40.dp)
+                                .size(36.dp)
                                 .clip(CircleShape)
-                                .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.7f)),
+                                .background(MaterialTheme.colorScheme.primaryContainer),
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
-                                imageVector = Icons.Rounded.History,
-                                contentDescription = "Scheduled",
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(21.dp)
+                                Icons.Rounded.NotificationsActive,
+                                contentDescription = "Bills and EMIs",
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(18.dp)
                             )
                         }
-                        Spacer(Modifier.width(12.dp))
+                        Spacer(Modifier.width(10.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Scheduled",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onSurface
+                                text = "Bills & EMIs",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold
                             )
                             Text(
-                                text = "$scheduledCount recurring transaction${if (scheduledCount == 1) "" else "s"}",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                text = if (scheduledCount > 0) "$scheduledCount due · ${CurrencyFormatter.format(scheduledTotal, showDecimals = false)}" else "Set reminders",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = ext.textTertiary,
+                                maxLines = 1
                             )
                         }
-                        Text(
-                            text = "-${CurrencyFormatter.format(scheduledTotal)}",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
+                    }
+                }
+                VaultCard(
+                    onClick = if (savingsRatePct != null) onOpenInsights else onOpenAccounts,
+                    cornerRadius = 22.dp,
+                    contentPadding = 14.dp,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = if (savingsRatePct != null) "Savings Rate" else "Accounts",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = if (savingsRatePct != null) {
+                                    "${savingsRatePct}% of income kept"
+                                } else {
+                                    "${state.accountSummaries.size} detected"
+                                },
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if ((savingsRatePct ?: 0) >= 20) ext.income else ext.textTertiary,
+                                maxLines = 1
+                            )
+                        }
                     }
                 }
             }

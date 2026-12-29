@@ -273,3 +273,27 @@ interface BudgetDao {
     @Query("DELETE FROM category_budgets")
     suspend fun deleteAll()
 }
+
+@Dao
+interface BillReminderDao {
+    @Query("SELECT * FROM bill_reminders ORDER BY isPaidThisCycle ASC, nextDueAt ASC")
+    fun observeAll(): Flow<List<BillReminderEntity>>
+
+    @Query("SELECT * FROM bill_reminders ORDER BY isPaidThisCycle ASC, nextDueAt ASC")
+    suspend fun getAll(): List<BillReminderEntity>
+
+    @Query("SELECT * FROM bill_reminders WHERE id = :id LIMIT 1")
+    suspend fun getById(id: String): BillReminderEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(entity: BillReminderEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertAll(entities: List<BillReminderEntity>)
+
+    @Query("DELETE FROM bill_reminders WHERE id = :id")
+    suspend fun deleteById(id: String)
+
+    @Query("DELETE FROM bill_reminders")
+    suspend fun deleteAll()
+}

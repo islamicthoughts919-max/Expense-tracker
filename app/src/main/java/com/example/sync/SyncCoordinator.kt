@@ -159,6 +159,7 @@ class SyncCoordinator(
         return try {
             val batch = smsReader.readIncrementalSms(queryStart)
             val result = repository.ingestSmsCandidates(batch.candidates)
+            val newBills = repository.upsertDetectedBillAlerts(batch.billAlerts)
             val finishedAt = System.currentTimeMillis()
 
             // Advance checkpoint ONLY after successful commit!
@@ -204,7 +205,8 @@ class SyncCoordinator(
                 )
             )
 
-            SyncStatus.SUCCESS to "${batch.messagesScanned} scanned, ${result.created} new"
+            val billsNote = if (newBills > 0) ", $newBills bill alert${if (newBills == 1) "" else "s"}" else ""
+            SyncStatus.SUCCESS to "${batch.messagesScanned} scanned, ${result.created} new$billsNote"
         } catch (t: Throwable) {
             val finishedAt = System.currentTimeMillis()
             // Do NOT advance lastSuccessfulCheckpoint or lastSuccessfulSyncAt on failure!

@@ -4,6 +4,7 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.ExpenseLensApp
+import com.example.data.db.BillReminderEntity
 import com.example.data.db.BudgetEntity
 import com.example.data.db.CategoryEntity
 import com.example.data.db.FieldOverrideEntity
@@ -30,11 +31,16 @@ import com.example.data.model.ThemeMode
 import com.example.data.model.TransactionFilters
 import com.example.data.model.TransactionType
 import com.example.data.preferences.UserPreferences
+import com.example.domain.AccountSummary
+import com.example.domain.AccountSummaryEngine
 import com.example.domain.AnalyticsEngine
 import com.example.domain.CsvParseResult
 import com.example.domain.CsvPreviewRow
 import com.example.domain.CsvStatementParser
 import com.example.domain.PeriodAnalytics
+import com.example.domain.RecurringCandidate
+import com.example.notifications.BillNotificationHelper
+import com.example.notifications.BillReminderWorker
 import com.example.sync.SyncWorker
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -65,6 +71,8 @@ data class MainUiState(
     val rules: List<MerchantRuleEntity> = emptyList(),
     val splits: List<SplitAllocationEntity> = emptyList(),
     val budgets: List<BudgetEntity> = emptyList(),
+    val billReminders: List<BillReminderEntity> = emptyList(),
+    val accountSummaries: List<AccountSummary> = emptyList(),
     val syncStates: List<SyncStateEntity> = emptyList(),
     val syncLogs: List<SyncLogEntity> = emptyList(),
     val ignoredSources: List<IgnoredSourceEntity> = emptyList(),
@@ -108,13 +116,13 @@ class ExpenseViewModel(application: Application) : AndroidViewModel(application)
     }
 
     private val metaDataFlow = combine(
-        repo.budgets,
+        combine(repo.budgets, repo.billReminders) { budgets, bills -> budgets to bills },
         repo.syncStates,
         repo.syncLogs,
         repo.ignoredSources,
         prefs.preferencesFlow
-    ) { budgets, syncStates, syncLogs, ignored, userPrefs ->
-        Quint(budgets, syncStates, syncLogs, ignored, userPrefs)
+    ) { (budgets, bills), syncStates, syncLogs, ignored, userPrefs ->
+        MetaBundle(budgets, bills, syncStates, syncLogs, ignored, userPrefs)
     }
 
     private val uiControlFlow = combine(
@@ -141,9 +149,13 @@ class ExpenseViewModel(application: Application) : AndroidViewModel(application)
             allSplits = base.fifth,
             range = range
         )
+        val accountSummaries = AccountSummaryEngine.buildSummaries(
+            transactions = base.first,
+            categories = base.third
+        )
         MainUiState(
             initialized = ctrl.initialized,
-            preferences = meta.fifth,
+            preferences = meta.preferences,
             selectedPeriod = ctrl.period,
             customStartMillis = ctrl.customRange.first,
             customEndMillis = ctrl.customRange.second,
@@ -152,10 +164,12 @@ class ExpenseViewModel(application: Application) : AndroidViewModel(application)
             categories = base.third,
             rules = base.fourth,
             splits = base.fifth,
-            budgets = meta.first,
-            syncStates = meta.second,
-            syncLogs = meta.third,
-            ignoredSources = meta.fourth,
+            budgets = meta.budgets,
+            billReminders = meta.bills,
+            accountSummaries = accountSummaries,
+            syncStates = meta.syncStates,
+            syncLogs = meta.syncLogs,
+            ignoredSources = meta.ignored,
             filters = ctrl.filters,
             analytics = analytics,
             isSyncing = ctrl.isSyncing,
@@ -174,7 +188,9 @@ class ExpenseViewModel(application: Application) : AndroidViewModel(application)
             _hasSmsPerm.value = hasPerm
             syncCoordinator.reconcileSmsPermissionState(hasPerm)
             val p = prefs.preferencesFlow.first()
+            BillNotificationHelper.ensureChannels(getApplication())
             SyncWorker.schedule(getApplication(), p.autoSyncEnabled, p.syncInterval)
+            BillReminderWorker.schedule(getApplication(), p.billRemindersEnabled || p.budgetAlertsEnabled)
             _initialized.value = true
         }
     }
@@ -246,6 +262,44 @@ class ExpenseViewModel(application: Application) : AndroidViewModel(application)
     fun setBudgetsEnabled(enabled: Boolean) = viewModelScope.launch { prefs.setBudgetsEnabled(enabled) }
     fun setHapticsEnabled(enabled: Boolean) = viewModelScope.launch { prefs.setHapticsEnabled(enabled) }
     fun setAutoLearnRules(enabled: Boolean) = viewModelScope.launch { prefs.setAutoLearnRules(enabled) }
+    fun setBillRemindersEnabled(enabled: Boolean) = viewModelScope.launch {
+        prefs.setBillRemindersEnabled(enabled)
+        val p = prefs.preferencesFlow.first()
+        BillReminderWorker.schedule(getApplication(), enabled || p.budgetAlertsEnabled)
+        _events.emit(SnackbarEvent.Message(if (enabled) "Bill & EMI reminders enabled" else "Bill reminders paused"))
+    }
+    fun setBudgetAlertsEnabled(enabled: Boolean) = viewModelScope.launch {
+        prefs.setBudgetAlertsEnabled(enabled)
+        val p = prefs.preferencesFlow.first()
+        BillReminderWorker.schedule(getApplication(), enabled || p.billRemindersEnabled)
+    }
+
+    // Bills, EMIs & Reminders
+    fun saveBillReminder(entity: BillReminderEntity) = viewModelScope.launch {
+        repo.upsertBillReminder(entity)
+        _events.emit(SnackbarEvent.Message("Reminder saved for ${entity.title}"))
+    }
+    fun deleteBillReminder(id: String) = viewModelScope.launch {
+        repo.deleteBillReminder(id)
+        _events.emit(SnackbarEvent.Message("Reminder removed"))
+    }
+    fun markBillPaid(id: String) = viewModelScope.launch {
+        repo.markBillPaid(id)
+        _events.emit(SnackbarEvent.Message("Marked paid & moved to next cycle"))
+    }
+    fun trackRecurringAsBill(candidate: RecurringCandidate) = viewModelScope.launch {
+        repo.trackRecurringAsBill(candidate)
+        _events.emit(SnackbarEvent.Message("Added ${candidate.merchantName} to Bills & Reminders"))
+    }
+    fun sendTestBillNotification() = viewModelScope.launch {
+        val ok = BillNotificationHelper.sendTestNotification(getApplication())
+        _events.emit(
+            SnackbarEvent.Message(
+                if (ok) "Test reminder sent to your notification shade"
+                else "Enable notification permission to receive bill alerts"
+            )
+        )
+    }
 
     // Periods & Filters
     fun selectPeriod(period: PeriodFilter) {
@@ -273,6 +327,12 @@ class ExpenseViewModel(application: Application) : AndroidViewModel(application)
         val filtered = state.transactions.filter { t ->
             if (f.type != null && t.transactionType != f.type.name) return@filter false
             if (f.accountType != null && t.accountType != f.accountType.name) return@filter false
+            if (f.accountLabel != null) {
+                val targetKey = f.accountLabel
+                val matchesKey = AccountSummaryEngine.canonicalKey(t) == targetKey ||
+                    t.accountLabel.equals(targetKey, ignoreCase = true)
+                if (!matchesKey) return@filter false
+            }
             if (f.categoryId != null) {
                 val hasMatchingSplit = state.splits.any { it.transactionId == t.id && it.categoryId == f.categoryId }
                 if (t.categoryId != f.categoryId && t.subcategoryId != f.categoryId && !hasMatchingSplit) {
@@ -623,6 +683,15 @@ private data class Quint<A, B, C, D, E>(
     val third: C,
     val fourth: D,
     val fifth: E
+)
+
+private data class MetaBundle(
+    val budgets: List<BudgetEntity>,
+    val bills: List<BillReminderEntity>,
+    val syncStates: List<SyncStateEntity>,
+    val syncLogs: List<SyncLogEntity>,
+    val ignored: List<IgnoredSourceEntity>,
+    val preferences: UserPreferences
 )
 
 private data class ControlState(

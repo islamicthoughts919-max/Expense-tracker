@@ -19,10 +19,12 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForwardIos
+import androidx.compose.material.icons.rounded.AccountBalance
 import androidx.compose.material.icons.rounded.Backup
 import androidx.compose.material.icons.rounded.Category
 import androidx.compose.material.icons.rounded.DeleteForever
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.RestoreFromTrash
 import androidx.compose.material.icons.rounded.Rule
 import androidx.compose.material.icons.rounded.Security
@@ -68,6 +70,8 @@ import kotlinx.coroutines.withContext
 fun SettingsScreen(
     state: MainUiState,
     viewModel: ExpenseViewModel,
+    onOpenAccounts: () -> Unit = {},
+    onOpenBills: () -> Unit = {},
     onOpenSyncCenter: () -> Unit,
     onOpenCategories: () -> Unit,
     onOpenRules: () -> Unit,
@@ -175,6 +179,22 @@ fun SettingsScreen(
         item {
             VaultCard(contentPadding = 4.dp) {
                 SettingsRow(
+                    icon = Icons.Rounded.AccountBalance,
+                    title = "Cards & Bank Accounts",
+                    subtitle = "${state.accountSummaries.size} account${if (state.accountSummaries.size == 1) "" else "s"} detected — view expenses per card",
+                    onClick = onOpenAccounts,
+                    testTag = "settings_accounts"
+                )
+                HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
+                SettingsRow(
+                    icon = Icons.Rounded.NotificationsActive,
+                    title = "Bills, EMIs & Reminders",
+                    subtitle = "${state.billReminders.count { it.enabled }} active reminders & due-date alerts",
+                    onClick = onOpenBills,
+                    testTag = "settings_bills"
+                )
+                HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
+                SettingsRow(
                     icon = Icons.Rounded.Sync,
                     title = "Sync & Data Sources",
                     subtitle = "SMS & Gmail checkpoints, 1h schedule, sync log",
@@ -250,8 +270,19 @@ fun SettingsScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
+                        Text("Budget overspend alerts", style = MaterialTheme.typography.titleSmall)
+                        Text("Notify when a category reaches 80% or 100%", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Switch(checked = state.preferences.budgetAlertsEnabled, onCheckedChange = viewModel::setBudgetAlertsEnabled)
+                }
+                Spacer(Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
                         Text("Sample demo data", style = MaterialTheme.typography.titleSmall)
-                        Text("Clearly labelled records for previewing charts", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("Off by default. Toggle on only to preview charts.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     Switch(
                         checked = state.transactions.any { it.isSampleData },

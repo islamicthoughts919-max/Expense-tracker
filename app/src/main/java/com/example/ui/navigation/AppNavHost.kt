@@ -37,7 +37,10 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.example.ui.components.ExpenseBottomNavBar
 import com.example.ui.components.TopTab
+import com.example.ui.screens.AccountDetailScreen
+import com.example.ui.screens.AccountsScreen
 import com.example.ui.screens.ActivityScreen
+import com.example.ui.screens.BillsScreen
 import com.example.ui.screens.BudgetsScreen
 import com.example.ui.screens.CategoriesScreen
 import com.example.ui.screens.HomeScreen
@@ -53,9 +56,13 @@ import com.example.ui.screens.TrashScreen
 import com.example.ui.viewmodel.ExpenseViewModel
 import com.example.ui.viewmodel.MainUiState
 import com.example.ui.viewmodel.SnackbarEvent
+import android.net.Uri
 
 object Routes {
     const val REVIEW = "review"
+    const val ACCOUNTS = "accounts"
+    const val ACCOUNT_DETAIL = "account_detail/{accountKey}"
+    const val BILLS = "bills"
     const val ADD_TXN = "txn_add"
     const val DETAIL = "txn_detail/{txnId}"
     const val EDIT = "txn_edit/{txnId}"
@@ -65,6 +72,7 @@ object Routes {
     const val SYNC_CENTER = "sync_center"
     const val TRASH = "trash"
 
+    fun accountDetail(key: String) = "account_detail/${Uri.encode(key)}"
     fun detail(id: String) = "txn_detail/$id"
     fun edit(id: String) = "txn_edit/$id"
     fun split(id: String) = "txn_split/$id"
@@ -148,7 +156,10 @@ fun ExpenseLensRoot(
                             navController.navigate(TopTab.ACTIVITY.route)
                         },
                         onOpenActivity = { navController.navigate(TopTab.ACTIVITY.route) },
-                        onOpenInsights = { navController.navigate(TopTab.INSIGHTS.route) }
+                        onOpenInsights = { navController.navigate(TopTab.INSIGHTS.route) },
+                        onOpenAccounts = { navController.navigate(Routes.ACCOUNTS) },
+                        onOpenAccountDetail = { key -> navController.navigate(Routes.accountDetail(key)) },
+                        onOpenBills = { navController.navigate(Routes.BILLS) }
                     )
                 }
 
@@ -209,7 +220,9 @@ fun ExpenseLensRoot(
                             viewModel.clearFilters()
                             viewModel.updateFilters { it.copy(merchant = m) }
                             navController.navigate(TopTab.ACTIVITY.route)
-                        }
+                        },
+                        onOpenBills = { navController.navigate(Routes.BILLS) },
+                        onTrackRecurring = viewModel::trackRecurringAsBill
                     )
                 }
 
@@ -217,10 +230,47 @@ fun ExpenseLensRoot(
                     SettingsScreen(
                         state = state,
                         viewModel = viewModel,
+                        onOpenAccounts = { navController.navigate(Routes.ACCOUNTS) },
+                        onOpenBills = { navController.navigate(Routes.BILLS) },
                         onOpenSyncCenter = { navController.navigate(Routes.SYNC_CENTER) },
                         onOpenCategories = { navController.navigate(Routes.CATEGORIES) },
                         onOpenRules = { navController.navigate(Routes.RULES) },
                         onOpenTrash = { navController.navigate(Routes.TRASH) }
+                    )
+                }
+
+                composable(Routes.ACCOUNTS) {
+                    AccountsScreen(
+                        state = state,
+                        onBack = { navController.popBackStack() },
+                        onOpenAccount = { key -> navController.navigate(Routes.accountDetail(key)) },
+                        onOpenSyncCenter = { navController.navigate(Routes.SYNC_CENTER) }
+                    )
+                }
+
+                composable(
+                    route = Routes.ACCOUNT_DETAIL,
+                    arguments = listOf(navArgument("accountKey") { type = NavType.StringType })
+                ) { entry ->
+                    val key = Uri.decode(entry.arguments?.getString("accountKey").orEmpty())
+                    AccountDetailScreen(
+                        accountKey = key,
+                        state = state,
+                        onBack = { navController.popBackStack() },
+                        onOpenTransaction = { id -> navController.navigate(Routes.detail(id)) }
+                    )
+                }
+
+                composable(Routes.BILLS) {
+                    BillsScreen(
+                        state = state,
+                        onBack = { navController.popBackStack() },
+                        onSaveBill = viewModel::saveBillReminder,
+                        onDeleteBill = viewModel::deleteBillReminder,
+                        onMarkPaid = viewModel::markBillPaid,
+                        onTrackRecurring = viewModel::trackRecurringAsBill,
+                        onToggleRemindersEnabled = viewModel::setBillRemindersEnabled,
+                        onSendTestNotification = viewModel::sendTestBillNotification
                     )
                 }
 

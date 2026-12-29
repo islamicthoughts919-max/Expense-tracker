@@ -19,9 +19,10 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         TransactionEditHistoryEntity::class,
         SplitAllocationEntity::class,
         IgnoredSourceEntity::class,
-        BudgetEntity::class
+        BudgetEntity::class,
+        BillReminderEntity::class
     ],
-    version = 3,
+    version = 4,
     exportSchema = false
 )
 abstract class ExpenseDatabase : RoomDatabase() {
@@ -35,6 +36,7 @@ abstract class ExpenseDatabase : RoomDatabase() {
     abstract fun splitDao(): SplitAllocationDao
     abstract fun ignoredSourceDao(): IgnoredSourceDao
     abstract fun budgetDao(): BudgetDao
+    abstract fun billReminderDao(): BillReminderDao
 
     companion object {
         @Volatile
@@ -54,6 +56,40 @@ abstract class ExpenseDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS bill_reminders (
+                        id TEXT NOT NULL PRIMARY KEY,
+                        title TEXT NOT NULL,
+                        kind TEXT NOT NULL,
+                        amountMinorUnits INTEGER NOT NULL,
+                        frequency TEXT NOT NULL,
+                        dueDayOfMonth INTEGER NOT NULL,
+                        nextDueAt INTEGER NOT NULL,
+                        accountLabel TEXT NOT NULL,
+                        categoryId TEXT,
+                        remindDaysBefore INTEGER NOT NULL,
+                        autoPay INTEGER NOT NULL,
+                        totalInstallments INTEGER,
+                        remainingInstallments INTEGER,
+                        source TEXT NOT NULL,
+                        notes TEXT NOT NULL,
+                        isPaidThisCycle INTEGER NOT NULL,
+                        lastPaidAt INTEGER,
+                        lastNotifiedAt INTEGER,
+                        enabled INTEGER NOT NULL,
+                        createdAt INTEGER NOT NULL,
+                        updatedAt INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_bill_reminders_nextDueAt ON bill_reminders (nextDueAt)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_bill_reminders_kind ON bill_reminders (kind)")
+            }
+        }
+
         fun getInstance(context: Context): ExpenseDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -61,7 +97,7 @@ abstract class ExpenseDatabase : RoomDatabase() {
                     ExpenseDatabase::class.java,
                     "expenselens_local.db"
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
                     .build()
                     .also { INSTANCE = it }
             }

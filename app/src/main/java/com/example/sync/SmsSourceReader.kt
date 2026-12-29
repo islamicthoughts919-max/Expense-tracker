@@ -5,12 +5,15 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.provider.Telephony
 import androidx.core.content.ContextCompat
+import com.example.domain.BillSmsDetector
+import com.example.domain.DetectedBillAlert
 import com.example.domain.ParsedSmsCandidate
 import com.example.domain.SmsParser
 
 data class RawSmsBatch(
     val messagesScanned: Int,
     val candidates: List<ParsedSmsCandidate>,
+    val billAlerts: List<DetectedBillAlert> = emptyList(),
     val highestTimestampMillis: Long,
     val highestSmsId: Long
 )
@@ -34,6 +37,7 @@ class SmsSourceReader(private val context: Context) {
         }
 
         val candidates = mutableListOf<ParsedSmsCandidate>()
+        val billAlerts = mutableListOf<DetectedBillAlert>()
         var scanned = 0
         var maxTs = sinceTimestampMillis
         var maxId = 0L
@@ -78,6 +82,11 @@ class SmsSourceReader(private val context: Context) {
                 )
                 if (parsed != null) {
                     candidates.add(parsed)
+                } else {
+                    val bill = BillSmsDetector.detect(sender, body, date)
+                    if (bill != null) {
+                        billAlerts.add(bill)
+                    }
                 }
             }
         }
@@ -85,6 +94,7 @@ class SmsSourceReader(private val context: Context) {
         return RawSmsBatch(
             messagesScanned = scanned,
             candidates = candidates,
+            billAlerts = billAlerts,
             highestTimestampMillis = maxTs,
             highestSmsId = maxId
         )

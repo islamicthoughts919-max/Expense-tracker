@@ -43,12 +43,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.example.domain.CurrencyFormatter
+import com.example.domain.RecurringCandidate
 import com.example.ui.components.EmptyStatePanel
 import com.example.ui.components.SectionHeader
 import com.example.ui.components.VaultCard
 import com.example.ui.components.colorForKey
 import com.example.ui.theme.ExpenseTheme
 import com.example.ui.viewmodel.MainUiState
+import java.util.Calendar
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -56,9 +58,14 @@ fun BudgetsScreen(
     state: MainUiState,
     onSaveBudget: (categoryId: String, limitMinor: Long, enabled: Boolean) -> Unit,
     onDeleteBudget: (String) -> Unit,
-    onFilterByMerchant: (String) -> Unit
+    onFilterByMerchant: (String) -> Unit,
+    onOpenBills: () -> Unit = {},
+    onTrackRecurring: (RecurringCandidate) -> Unit = {}
 ) {
     val ext = ExpenseTheme.extended
+    val cal = remember { Calendar.getInstance() }
+    val dayOfMonth = cal.get(Calendar.DAY_OF_MONTH).coerceAtLeast(1)
+    val daysInMonth = cal.getActualMaximum(Calendar.DAY_OF_MONTH).coerceAtLeast(1)
     val catMap = state.categories.associateBy { it.id }
     val spentMap = state.analytics.categoryBreakdown.associate { it.categoryId to it.amountMinorUnits }
     var showAddDialog by remember { mutableStateOf(false) }
@@ -106,7 +113,13 @@ fun BudgetsScreen(
                 val spent = spentMap[budget.categoryId] ?: 0L
                 val ratio = if (budget.monthlyLimitMinorUnits > 0) spent.toFloat() / budget.monthlyLimitMinorUnits else 0f
                 val over = spent > budget.monthlyLimitMinorUnits
-                val barColor = if (over) ext.expense else colorForKey(cat?.colorKey)
+                val nearLimit = !over && ratio >= 0.8f
+                val barColor = when {
+                    over -> ext.expense
+                    nearLimit -> ext.warning
+                    else -> colorForKey(cat?.colorKey)
+                }
+                val projectedMinor = ((spent.toDouble() / dayOfMonth) * daysInMonth).toLong()
 
                 VaultCard {
                     Row(
@@ -119,8 +132,19 @@ fun BudgetsScreen(
                             Text(
                                 "${CurrencyFormatter.format(spent, showDecimals = false)} of ${CurrencyFormatter.format(budget.monthlyLimitMinorUnits, showDecimals = false)}",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = if (over) ext.expense else MaterialTheme.colorScheme.onSurfaceVariant
+                                color = if (over) ext.expense else if (nearLimit) ext.warning else MaterialTheme.colorScheme.onSurfaceVariant
                             )
+                            if (spent > 0L && dayOfMonth < daysInMonth) {
+                                Text(
+                                    text = if (projectedMinor > budget.monthlyLimitMinorUnits) {
+                                        "At this pace: ${CurrencyFormatter.format(projectedMinor, showDecimals = false)} (over)"
+                                    } else {
+                                        "On track · est. ${CurrencyFormatter.format(projectedMinor, showDecimals = false)}"
+                                    },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (projectedMinor > budget.monthlyLimitMinorUnits) ext.warning else ext.textTertiary
+                                )
+                            }
                         }
                         Text(
                             "${(ratio * 100).toInt()}%",
@@ -146,22 +170,25 @@ fun BudgetsScreen(
         item {
             Spacer(Modifier.height(6.dp))
             SectionHeader(
-                title = "Detected recurring",
-                subtitle = "Subscriptions & regular bills from your local ledger"
+                title = "Detected Bills, EMIs & Recurring",
+                subtitle = "Tap Track to add due-date reminders",
+                actionLabel = "All reminders",
+                onActionClick = onOpenBills
             )
         }
 
         if (state.analytics.recurringCandidates.isEmpty()) {
             item {
-                VaultCard {
+                VaultCard(onClick = onOpenBills) {
                     Text(
-                        "No repeating patterns found yet. Once 2+ similar monthly or weekly payments exist, they'll appear here.",
+                        "No repeating patterns found yet. Tap to manage bills, EMIs, and due-date reminders.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }
         } else {
+            val tracked = state.billReminders.map { it.title.lowercase() }.toSet()
             items(state.analytics.recurringCandidates) { rec ->
                 VaultCard(onClick = { onFilterByMerchant(rec.merchantName) }) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -170,16 +197,23 @@ fun BudgetsScreen(
                         Column(modifier = Modifier.weight(1f)) {
                             Text(rec.merchantName, style = MaterialTheme.typography.titleMedium)
                             Text(
-                                "Every ~${rec.intervalDays} days • ${rec.occurrences}x • Next est. ${CurrencyFormatter.formatShortDate(rec.nextEstimatedMillis)}",
+                                "${rec.kind.label} • Every ~${rec.intervalDays}d • Next ${CurrencyFormatter.formatShortDate(rec.nextEstimatedMillis)}",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
-                        Text(
-                            CurrencyFormatter.format(rec.averageAmountMinorUnits, showDecimals = false),
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold
-                        )
+                        Column(horizontalAlignment = Alignment.End) {
+                            Text(
+                                CurrencyFormatter.format(rec.averageAmountMinorUnits, showDecimals = false),
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold
+                            )
+                            if (rec.merchantName.lowercase() !in tracked) {
+                                TextButton(onClick = { onTrackRecurring(rec) }) {
+                                    Text("Track")
+                                }
+                            }
+                        }
                     }
                 }
             }

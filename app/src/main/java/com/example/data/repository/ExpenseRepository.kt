@@ -1,6 +1,7 @@
 package com.example.data.repository
 
 import androidx.room.withTransaction
+import com.example.data.db.BillReminderEntity
 import com.example.data.db.BudgetEntity
 import com.example.data.db.CategoryEntity
 import com.example.data.db.DefaultData
@@ -22,15 +23,20 @@ import com.example.data.model.PurchaseChannel
 import com.example.data.model.ReviewStatus
 import com.example.data.model.SourceType
 import com.example.data.model.TransactionType
+import com.example.data.model.BillFrequency
 import com.example.domain.BackupCrypto
+import com.example.domain.BillSmsDetector
 import com.example.domain.CsvPreviewRow
+import com.example.domain.DetectedBillAlert
 import com.example.domain.DuplicateMatcher
 import com.example.domain.LocalBackupSnapshot
 import com.example.domain.MatchOutcome
 import com.example.domain.ParsedSmsCandidate
+import com.example.domain.RecurringCandidate
 import com.example.domain.SmsParser
 import com.example.domain.TransactionClassifier
 import kotlinx.coroutines.flow.Flow
+import java.util.Calendar
 import java.util.UUID
 
 data class IngestResult(
@@ -50,6 +56,7 @@ class ExpenseRepository(private val db: ExpenseDatabase) {
     val syncLogs: Flow<List<SyncLogEntity>> = db.syncDao().observeLogs()
     val allSplits: Flow<List<SplitAllocationEntity>> = db.splitDao().observeAll()
     val budgets: Flow<List<BudgetEntity>> = db.budgetDao().observeAll()
+    val billReminders: Flow<List<BillReminderEntity>> = db.billReminderDao().observeAll()
     val ignoredSources: Flow<List<IgnoredSourceEntity>> = db.ignoredSourceDao().observeAll()
 
     fun observeTransaction(id: String): Flow<TransactionEntity?> = db.transactionDao().observeById(id)
@@ -71,10 +78,111 @@ class ExpenseRepository(private val db: ExpenseDatabase) {
             if (db.syncDao().getAllStates().isEmpty()) {
                 DefaultData.defaultSyncStates().forEach { db.syncDao().upsertState(it) }
             }
-            if (db.budgetDao().getAll().isEmpty()) {
-                DefaultData.defaultBudgets().forEach { db.budgetDao().upsert(it) }
+            // Do NOT auto-seed sample transactions or sample budgets; start clean!
+        }
+    }
+
+    suspend fun upsertBillReminder(entity: BillReminderEntity) {
+        db.billReminderDao().upsert(entity.copy(updatedAt = System.currentTimeMillis()))
+    }
+
+    suspend fun deleteBillReminder(id: String) {
+        db.billReminderDao().deleteById(id)
+    }
+
+    suspend fun markBillPaid(id: String) {
+        val current = db.billReminderDao().getById(id) ?: return
+        val now = System.currentTimeMillis()
+        val freq = runCatching { BillFrequency.valueOf(current.frequency) }.getOrDefault(BillFrequency.MONTHLY)
+        val nextDue = Calendar.getInstance().apply {
+            timeInMillis = maxOf(current.nextDueAt, now)
+            when (freq) {
+                BillFrequency.WEEKLY -> add(Calendar.DAY_OF_YEAR, 7)
+                BillFrequency.MONTHLY -> add(Calendar.MONTH, 1)
+                BillFrequency.QUARTERLY -> add(Calendar.MONTH, 3)
+                BillFrequency.YEARLY -> add(Calendar.YEAR, 1)
+            }
+            set(Calendar.HOUR_OF_DAY, 9)
+            set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+        }.timeInMillis
+        val newRemaining = current.remainingInstallments?.let { (it - 1).coerceAtLeast(0) }
+        val completedEmi = newRemaining != null && newRemaining == 0
+        db.billReminderDao().upsert(
+            current.copy(
+                nextDueAt = nextDue,
+                isPaidThisCycle = false,
+                lastPaidAt = now,
+                remainingInstallments = newRemaining,
+                enabled = if (completedEmi) false else current.enabled,
+                updatedAt = now
+            )
+        )
+    }
+
+    suspend fun trackRecurringAsBill(candidate: RecurringCandidate) {
+        val existing = db.billReminderDao().getAll()
+        val match = existing.firstOrNull {
+            it.title.equals(candidate.merchantName, ignoreCase = true)
+        }
+        if (match != null) return
+        val cal = Calendar.getInstance().apply {
+            timeInMillis = maxOf(candidate.nextEstimatedMillis, System.currentTimeMillis() + 86_400_000L)
+            set(Calendar.HOUR_OF_DAY, 9); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
+        }
+        val freq = when (candidate.intervalDays) {
+            in 1..10 -> BillFrequency.WEEKLY
+            in 80..100 -> BillFrequency.QUARTERLY
+            in 350..380 -> BillFrequency.YEARLY
+            else -> BillFrequency.MONTHLY
+        }
+        db.billReminderDao().upsert(
+            BillReminderEntity(
+                id = "bill_${UUID.randomUUID().toString().take(10)}",
+                title = candidate.merchantName,
+                kind = candidate.kind.name,
+                amountMinorUnits = candidate.averageAmountMinorUnits,
+                frequency = freq.name,
+                dueDayOfMonth = cal.get(Calendar.DAY_OF_MONTH),
+                nextDueAt = cal.timeInMillis,
+                accountLabel = candidate.accountLabel,
+                categoryId = candidate.categoryId,
+                remindDaysBefore = if (candidate.kind.name == "EMI" || candidate.kind.name == "CREDIT_CARD") 3 else 2,
+                autoPay = candidate.autoPay,
+                source = "AUTO_DETECTED"
+            )
+        )
+    }
+
+    suspend fun upsertDetectedBillAlerts(alerts: List<DetectedBillAlert>): Int {
+        if (alerts.isEmpty()) return 0
+        var saved = 0
+        val existing = db.billReminderDao().getAll().toMutableList()
+        for (alert in alerts) {
+            val dup = existing.firstOrNull {
+                it.title.equals(alert.title, ignoreCase = true) &&
+                    kotlin.math.abs(it.nextDueAt - alert.dueAtMillis) <= 10L * 86_400_000L
+            }
+            if (dup != null) {
+                // Refresh amount if SMS statement updated the due amount
+                if (dup.amountMinorUnits != alert.amountMinorUnits || alert.dueAtMillis > dup.nextDueAt) {
+                    val updated = dup.copy(
+                        amountMinorUnits = alert.amountMinorUnits,
+                        nextDueAt = alert.dueAtMillis,
+                        autoPay = dup.autoPay || alert.autoPay,
+                        updatedAt = System.currentTimeMillis()
+                    )
+                    db.billReminderDao().upsert(updated)
+                }
+            } else {
+                val created = BillSmsDetector.toEntity(alert)
+                db.billReminderDao().upsert(created)
+                existing.add(created)
+                saved++
             }
         }
+        return saved
     }
 
     suspend fun loadSampleData() {

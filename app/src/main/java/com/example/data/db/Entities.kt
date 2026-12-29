@@ -210,3 +210,31 @@ data class BudgetEntity(
     val enabled: Boolean = true,
     val updatedAt: Long = System.currentTimeMillis()
 )
+
+@Entity(
+    tableName = "bill_reminders",
+    indices = [Index(value = ["nextDueAt"]), Index(value = ["kind"])]
+)
+data class BillReminderEntity(
+    @PrimaryKey val id: String,
+    val title: String,
+    val kind: String = "BILL", // BillKind name
+    val amountMinorUnits: Long,
+    val frequency: String = "MONTHLY", // BillFrequency name
+    val dueDayOfMonth: Int = 1,
+    val nextDueAt: Long,
+    val accountLabel: String = "",
+    val categoryId: String? = null,
+    val remindDaysBefore: Int = 2,
+    val autoPay: Boolean = false,
+    val totalInstallments: Int? = null,
+    val remainingInstallments: Int? = null,
+    val source: String = "MANUAL", // MANUAL, AUTO_SMS, AUTO_DETECTED
+    val notes: String = "",
+    val isPaidThisCycle: Boolean = false,
+    val lastPaidAt: Long? = null,
+    val lastNotifiedAt: Long? = null,
+    val enabled: Boolean = true,
+    val createdAt: Long = System.currentTimeMillis(),
+    val updatedAt: Long = System.currentTimeMillis()
+)

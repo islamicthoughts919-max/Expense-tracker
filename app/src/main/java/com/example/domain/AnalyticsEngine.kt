@@ -3,6 +3,7 @@ package com.example.domain
 import com.example.data.db.CategoryEntity
 import com.example.data.db.SplitAllocationEntity
 import com.example.data.db.TransactionEntity
+import com.example.data.model.BillKind
 import com.example.data.model.PaymentMethod
 import com.example.data.model.PeriodFilter
 import com.example.data.model.PeriodRange
@@ -62,7 +63,10 @@ data class RecurringCandidate(
     val intervalDays: Int,
     val occurrences: Int,
     val lastDateMillis: Long,
-    val nextEstimatedMillis: Long
+    val nextEstimatedMillis: Long,
+    val kind: BillKind = BillKind.BILL,
+    val accountLabel: String = "",
+    val autoPay: Boolean = false
 )
 
 data class EvidenceInsight(
@@ -521,21 +525,23 @@ object AnalyticsEngine {
     }
 
     private fun detectRecurring(transactions: List<TransactionEntity>): List<RecurringCandidate> {
-        val expenses = transactions.filter {
-            runCatching { TransactionType.valueOf(it.transactionType) }.getOrNull()?.countsAsExpense == true
+        val eligible = transactions.filter {
+            val type = runCatching { TransactionType.valueOf(it.transactionType) }.getOrNull()
+            type?.countsAsExpense == true || type == TransactionType.INVESTMENT
         }
-        return expenses
+        val groupedResults = eligible
             .groupBy { it.merchantDisplayName.trim().lowercase() }
             .mapNotNull { (_, items) ->
                 if (items.size < 2) return@mapNotNull null
                 val sorted = items.sortedBy { it.transactionAt }
                 val intervals = sorted.zipWithNext { a, b -> ((b.transactionAt - a.transactionAt) / 86_400_000L).toInt() }
                 val avgInterval = intervals.average().toInt()
-                if (avgInterval !in 20..40 && avgInterval !in 6..9) return@mapNotNull null
+                if (avgInterval !in 20..40 && avgInterval !in 6..9 && avgInterval !in 80..100 && avgInterval !in 350..380) return@mapNotNull null
                 val avgAmt = items.map { it.amountMinorUnits }.average().toLong()
-                val withinVariance = items.all { abs(it.amountMinorUnits - avgAmt) <= avgAmt * 0.25 }
+                val withinVariance = items.all { abs(it.amountMinorUnits - avgAmt) <= (avgAmt * 0.25).coerceAtLeast(100_00.0) }
                 if (!withinVariance) return@mapNotNull null
                 val last = sorted.last()
+                val kind = classifyRecurringKind(last)
                 RecurringCandidate(
                     merchantName = last.merchantDisplayName,
                     categoryId = last.categoryId,
@@ -543,9 +549,53 @@ object AnalyticsEngine {
                     intervalDays = avgInterval,
                     occurrences = items.size,
                     lastDateMillis = last.transactionAt,
-                    nextEstimatedMillis = last.transactionAt + avgInterval * 86_400_000L
+                    nextEstimatedMillis = last.transactionAt + avgInterval * 86_400_000L,
+                    kind = kind,
+                    accountLabel = last.accountLabel,
+                    autoPay = last.paymentMethod == PaymentMethod.AUTO_DEBIT.name
                 )
             }
-            .sortedBy { it.nextEstimatedMillis }
+
+        // Also surface single clear EMI / Loan / Subscription auto-debits so users see them right away
+        val seenNames = groupedResults.map { it.merchantName.trim().lowercase() }.toSet()
+        val singleClearSignals = eligible.filter { t ->
+            val name = t.merchantDisplayName.trim().lowercase()
+            if (name in seenNames) return@filter false
+            val text = "${t.merchantDisplayName} ${t.description}".lowercase()
+            text.contains(" emi") || text.startsWith("emi ") || text.contains("bajaj finserv") ||
+                text.contains("home loan") || text.contains("car loan") || text.contains("personal loan") ||
+                text.contains("nach") || text.contains("ecs debit") || t.paymentMethod == PaymentMethod.AUTO_DEBIT.name
+        }.distinctBy { it.merchantDisplayName.trim().lowercase() }
+            .map { t ->
+                RecurringCandidate(
+                    merchantName = t.merchantDisplayName,
+                    categoryId = t.categoryId,
+                    averageAmountMinorUnits = t.amountMinorUnits,
+                    intervalDays = 30,
+                    occurrences = 1,
+                    lastDateMillis = t.transactionAt,
+                    nextEstimatedMillis = t.transactionAt + 30L * 86_400_000L,
+                    kind = classifyRecurringKind(t),
+                    accountLabel = t.accountLabel,
+                    autoPay = t.paymentMethod == PaymentMethod.AUTO_DEBIT.name || t.description.contains("nach", ignoreCase = true)
+                )
+            }
+
+        return (groupedResults + singleClearSignals).sortedBy { it.nextEstimatedMillis }
+    }
+
+    private fun classifyRecurringKind(t: TransactionEntity): BillKind {
+        val text = "${t.merchantDisplayName} ${t.description}".lowercase()
+        return when {
+            t.transactionType == TransactionType.INVESTMENT.name || text.contains("sip") || text.contains("gold") -> BillKind.INVESTMENT
+            text.contains("emi") || text.contains("loan") || text.contains("bajaj finserv") || text.contains("nach") -> BillKind.EMI
+            text.contains("rent") -> BillKind.RENT
+            text.contains("insurance") || text.contains("premium") || text.contains("lic") -> BillKind.INSURANCE
+            text.contains("netflix") || text.contains("spotify") || text.contains("prime") ||
+                text.contains("hotstar") || text.contains("youtube") || text.contains("icloud") ||
+                text.contains("google one") || text.contains("subscription") ||
+                t.categoryId == "cat_entertainment" -> BillKind.SUBSCRIPTION
+            else -> BillKind.BILL
+        }
     }
 }

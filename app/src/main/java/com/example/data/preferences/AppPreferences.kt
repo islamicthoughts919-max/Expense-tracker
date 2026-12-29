@@ -27,7 +27,9 @@ data class UserPreferences(
     val showSampleDataBanner: Boolean = true,
     val budgetsEnabled: Boolean = true,
     val hapticsEnabled: Boolean = true,
-    val autoLearnRules: Boolean = true
+    val autoLearnRules: Boolean = true,
+    val billRemindersEnabled: Boolean = true,
+    val budgetAlertsEnabled: Boolean = true
 )
 
 class AppPreferences(private val context: Context) {
@@ -45,6 +47,8 @@ class AppPreferences(private val context: Context) {
         val AUTO_LEARN_RULES = booleanPreferencesKey("auto_learn_rules")
         val DB_SEEDED = booleanPreferencesKey("db_seeded")
         val TRASH_RETENTION_DAYS = intPreferencesKey("trash_retention_days")
+        val BILL_REMINDERS_ENABLED = booleanPreferencesKey("bill_reminders_enabled")
+        val BUDGET_ALERTS_ENABLED = booleanPreferencesKey("budget_alerts_enabled")
     }
 
     val preferencesFlow: Flow<UserPreferences> = context.dataStore.data.map { prefs ->
@@ -59,7 +63,9 @@ class AppPreferences(private val context: Context) {
             showSampleDataBanner = prefs[Keys.SHOW_SAMPLE_BANNER] ?: true,
             budgetsEnabled = prefs[Keys.BUDGETS_ENABLED] ?: true,
             hapticsEnabled = prefs[Keys.HAPTICS_ENABLED] ?: true,
-            autoLearnRules = prefs[Keys.AUTO_LEARN_RULES] ?: true
+            autoLearnRules = prefs[Keys.AUTO_LEARN_RULES] ?: true,
+            billRemindersEnabled = prefs[Keys.BILL_REMINDERS_ENABLED] ?: true,
+            budgetAlertsEnabled = prefs[Keys.BUDGET_ALERTS_ENABLED] ?: true
         )
     }
 
@@ -110,5 +116,13 @@ class AppPreferences(private val context: Context) {
 
     suspend fun setAutoLearnRules(enabled: Boolean) {
         context.dataStore.edit { it[Keys.AUTO_LEARN_RULES] = enabled }
+    }
+
+    suspend fun setBillRemindersEnabled(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.BILL_REMINDERS_ENABLED] = enabled }
+    }
+
+    suspend fun setBudgetAlertsEnabled(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.BUDGET_ALERTS_ENABLED] = enabled }
     }
 }

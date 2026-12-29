@@ -158,6 +158,23 @@ enum class ThemeMode(val label: String) {
     SYSTEM("System")
 }
 
+enum class BillKind(val label: String) {
+    BILL("Bill"),
+    EMI("EMI / Loan"),
+    SUBSCRIPTION("Subscription"),
+    CREDIT_CARD("Credit Card Bill"),
+    RENT("Rent"),
+    INSURANCE("Insurance"),
+    INVESTMENT("SIP / Investment")
+}
+
+enum class BillFrequency(val label: String, val approxDays: Int) {
+    WEEKLY("Weekly", 7),
+    MONTHLY("Monthly", 30),
+    QUARTERLY("Quarterly", 90),
+    YEARLY("Yearly", 365)
+}
+
 data class PeriodRange(
     val startMillis: Long,
     val endMillis: Long,
@@ -170,6 +187,7 @@ data class TransactionFilters(
     val query: String = "",
     val type: TransactionType? = null,
     val accountType: AccountType? = null,
+    val accountLabel: String? = null,
     val categoryId: String? = null,
     val merchant: String? = null,
     val channel: PurchaseChannel? = null,
@@ -185,7 +203,7 @@ data class TransactionFilters(
 ) {
     val activeFilterCount: Int
         get() = listOfNotNull(
-            type, accountType, categoryId, merchant, channel, paymentMethod, source,
+            type, accountType, accountLabel, categoryId, merchant, channel, paymentMethod, source,
             reviewStatus, minAmountMinor, maxAmountMinor
         ).size + if (customStartMillis != null || customEndMillis != null) 1 else 0
 }

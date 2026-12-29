@@ -8,7 +8,10 @@ import com.example.data.model.PaymentMethod
 import com.example.data.model.PeriodFilter
 import com.example.data.model.PurchaseChannel
 import com.example.data.model.TransactionType
+import com.example.data.model.BillKind
+import com.example.domain.AccountSummaryEngine
 import com.example.domain.AnalyticsEngine
+import com.example.domain.BillSmsDetector
 import com.example.domain.CurrencyFormatter
 import com.example.domain.DuplicateMatcher
 import com.example.domain.MatchOutcome
@@ -385,5 +388,99 @@ class ExpenseEngineUnitTest {
         assertFalse(matchIds.contains("g1"))
         assertFalse(matchIds.contains("g4"))
         assertFalse(matchIds.contains("u1"))
+    }
+
+    @Test
+    fun billSmsDetectorExtractsCreditCardBillsEmisAndMandates() {
+        val now = 1_700_000_000_000L
+        val ccBill = BillSmsDetector.detect(
+            "VK-ICICIB",
+            "Statement generated for your ICICI Credit Card XX9012. Total amount due Rs 18,450.00 due date is 12-Jan.",
+            now
+        )
+        assertNotNull(ccBill)
+        assertEquals(BillKind.CREDIT_CARD, ccBill!!.kind)
+        assertEquals(18450_00L, ccBill.amountMinorUnits)
+        assertTrue(ccBill.accountLabel.contains("9012"))
+
+        val emi = BillSmsDetector.detect(
+            "AD-BAJAJF",
+            "Reminder: Your Bajaj Finserv EMI of Rs 4,500 is due on 05-01-2027. Kindly maintain balance.",
+            now
+        )
+        assertNotNull(emi)
+        assertEquals(BillKind.EMI, emi!!.kind)
+        assertEquals(4500_00L, emi.amountMinorUnits)
+
+        val mandate = BillSmsDetector.detect(
+            "VK-HDFCBK",
+            "Netflix mandate of Rs.649 will be auto-debited on 10-Jan-27 from HDFC A/c XX4821.",
+            now
+        )
+        assertNotNull(mandate)
+        assertEquals(BillKind.SUBSCRIPTION, mandate!!.kind)
+        assertTrue(mandate.autoPay)
+    }
+
+    @Test
+    fun accountSummaryEngineGroupsByCardAndBankAccount() {
+        val now = 1_700_000_000_000L
+        val cats = listOf(
+            CategoryEntity("cat_shopping", "Shopping"),
+            CategoryEntity("cat_food", "Food")
+        )
+        val txns = listOf(
+            TransactionEntity(
+                id = "t1", amountMinorUnits = 1500_00L, transactionType = TransactionType.EXPENSE.name,
+                categoryId = "cat_shopping", accountType = AccountType.CREDIT_CARD.name,
+                accountLabel = "ICICI Card ••9012", paymentMethod = PaymentMethod.CREDIT_CARD.name,
+                transactionAt = now, detectedAt = now
+            ),
+            TransactionEntity(
+                id = "t2", amountMinorUnits = 500_00L, transactionType = TransactionType.EXPENSE.name,
+                categoryId = "cat_food", accountType = AccountType.CREDIT_CARD.name,
+                accountLabel = "ICICI Card ••9012", paymentMethod = PaymentMethod.CREDIT_CARD.name,
+                transactionAt = now - 1000L, detectedAt = now - 1000L
+            ),
+            TransactionEntity(
+                id = "t3", amountMinorUnits = 8500_00L, transactionType = TransactionType.CARD_BILL_PAYMENT.name,
+                categoryId = null, accountType = AccountType.CREDIT_CARD.name,
+                accountLabel = "ICICI Card ••9012", paymentMethod = PaymentMethod.UPI.name,
+                transactionAt = now - 2000L, detectedAt = now - 2000L
+            ),
+            TransactionEntity(
+                id = "t4", amountMinorUnits = 900_00L, transactionType = TransactionType.EXPENSE.name,
+                categoryId = "cat_food", accountType = AccountType.SAVINGS_ACCOUNT.name,
+                accountLabel = "HDFC A/c ••4821", paymentMethod = PaymentMethod.UPI.name,
+                transactionAt = now - 3000L, detectedAt = now - 3000L
+            )
+        )
+
+        val summaries = AccountSummaryEngine.buildSummaries(txns, cats)
+        assertEquals(2, summaries.size)
+        val icici = summaries.first { it.lastFourDigits == "9012" }
+        assertEquals(2000_00L, icici.totalSpendMinor)
+        assertEquals(8500_00L, icici.cardBillPaymentsMinor)
+        assertEquals(3, icici.transactionCount)
+
+        val hdfc = summaries.first { it.lastFourDigits == "4821" }
+        assertEquals(900_00L, hdfc.totalSpendMinor)
+        assertEquals(1, hdfc.transactionCount)
+    }
+
+    @Test
+    fun analyticsDetectsSingleEmiAndRecurringSubscriptions() {
+        val now = System.currentTimeMillis()
+        val range = AnalyticsEngine.computePeriodRange(PeriodFilter.THIS_MONTH, nowMillis = now)
+        val txns = listOf(
+            TransactionEntity(
+                id = "emi1", amountMinorUnits = 7500_00L, transactionType = TransactionType.EXPENSE.name,
+                merchantDisplayName = "Bajaj Finserv EMI", description = "Auto-debit EMI NACH",
+                paymentMethod = PaymentMethod.AUTO_DEBIT.name, accountLabel = "HDFC A/c ••4821",
+                transactionAt = now, detectedAt = now
+            )
+        )
+        val result = AnalyticsEngine.analyze(txns, emptyList(), emptyList(), range)
+        assertTrue(result.recurringCandidates.any { it.kind == BillKind.EMI && it.merchantName.contains("Bajaj") })
     }
 }

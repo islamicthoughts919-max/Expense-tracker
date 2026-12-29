@@ -62,7 +62,7 @@ fun OnboardingScreen(
     onComplete: (loadSampleData: Boolean, enableSms: Boolean, initialRange: InitialImportRange) -> Unit
 ) {
     val ext = ExpenseTheme.extended
-    var loadSample by remember { mutableStateOf(true) }
+    var loadSample by remember { mutableStateOf(false) }
     var enableSms by remember { mutableStateOf(false) }
     var selectedRange by remember { mutableStateOf(InitialImportRange.DAYS_90) }
 
