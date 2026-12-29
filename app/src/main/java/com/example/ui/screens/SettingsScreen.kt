@@ -56,6 +56,7 @@ import com.example.data.model.ThemeMode
 import com.example.domain.CurrencyFormatter
 import com.example.ui.components.SectionHeader
 import com.example.ui.components.VaultCard
+import com.example.ui.components.frostedBackdrop
 import com.example.ui.theme.ExpenseTheme
 import com.example.ui.viewmodel.ExpenseViewModel
 import com.example.ui.viewmodel.MainUiState
@@ -153,8 +154,12 @@ fun SettingsScreen(
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 104.dp),
+            .frostedBackdrop(
+                baseColor = MaterialTheme.colorScheme.background,
+                mintGlow = ext.backdropGlowMint,
+                iceGlow = ext.backdropGlowIce
+            ),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 116.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         item {

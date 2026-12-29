@@ -17,7 +17,7 @@ import kotlinx.coroutines.flow.map
 private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "expenselens_prefs")
 
 data class UserPreferences(
-    val themeMode: ThemeMode = ThemeMode.DARK,
+    val themeMode: ThemeMode = ThemeMode.LIGHT,
     val onboardingCompleted: Boolean = false,
     val autoSyncEnabled: Boolean = true,
     val syncInterval: SyncIntervalOption = SyncIntervalOption.HOUR_1,
@@ -49,7 +49,7 @@ class AppPreferences(private val context: Context) {
 
     val preferencesFlow: Flow<UserPreferences> = context.dataStore.data.map { prefs ->
         UserPreferences(
-            themeMode = prefs[Keys.THEME_MODE]?.let { runCatching { ThemeMode.valueOf(it) }.getOrNull() } ?: ThemeMode.DARK,
+            themeMode = prefs[Keys.THEME_MODE]?.let { runCatching { ThemeMode.valueOf(it) }.getOrNull() } ?: ThemeMode.LIGHT,
             onboardingCompleted = prefs[Keys.ONBOARDING_COMPLETED] ?: false,
             autoSyncEnabled = prefs[Keys.AUTO_SYNC_ENABLED] ?: true,
             syncInterval = prefs[Keys.SYNC_INTERVAL]?.let { runCatching { SyncIntervalOption.valueOf(it) }.getOrNull() } ?: SyncIntervalOption.HOUR_1,

@@ -17,7 +17,12 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -25,9 +30,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -36,33 +44,63 @@ import androidx.compose.ui.unit.dp
 import com.example.ui.theme.ExpenseTheme
 
 /**
- * Tactile subtly-3D layered surface card with vertical light-bevel border and soft shadow.
+ * Soft frosted-glass ambient backdrop with subtle mint and cool ice radial washes
+ * so translucent glass cards visibly float with depth.
+ */
+fun Modifier.frostedBackdrop(
+    baseColor: Color,
+    mintGlow: Color,
+    iceGlow: Color
+): Modifier = this
+    .background(baseColor)
+    .drawBehind {
+        drawCircle(
+            brush = Brush.radialGradient(
+                colors = listOf(mintGlow.copy(alpha = 0.85f), Color.Transparent),
+                center = Offset(size.width * 0.16f, size.height * 0.09f),
+                radius = size.width * 0.85f
+            )
+        )
+        drawCircle(
+            brush = Brush.radialGradient(
+                colors = listOf(iceGlow.copy(alpha = 0.80f), Color.Transparent),
+                center = Offset(size.width * 0.90f, size.height * 0.22f),
+                radius = size.width * 0.78f
+            )
+        )
+    }
+
+/**
+ * Frosted glass card with translucent white fill, crisp specular rim highlight, and soft shadow.
  */
 @Composable
 fun VaultCard(
     modifier: Modifier = Modifier,
-    cornerRadius: Dp = 20.dp,
+    cornerRadius: Dp = 24.dp,
     onClick: (() -> Unit)? = null,
     contentPadding: Dp = 16.dp,
-    backgroundColor: Color = MaterialTheme.colorScheme.surfaceContainer,
+    backgroundColor: Color = ExpenseTheme.extended.glassSurface,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val ext = ExpenseTheme.extended
     val shape = RoundedCornerShape(cornerRadius)
-    val bevelBrush = Brush.verticalGradient(
-        colors = listOf(ext.cardTopHighlight.copy(alpha = if (ext.isDark) 0.7f else 0.9f), ext.cardBorder.copy(alpha = 0.65f))
+    val rimBrush = Brush.verticalGradient(
+        colors = listOf(
+            ext.cardTopHighlight,
+            ext.cardBorder.copy(alpha = if (ext.isDark) 0.5f else 0.75f)
+        )
     )
 
     val cardModifier = modifier
         .shadow(
-            elevation = if (ext.isDark) 10.dp else 6.dp,
+            elevation = if (ext.isDark) 14.dp else 10.dp,
             shape = shape,
-            ambientColor = Color.Black.copy(alpha = if (ext.isDark) 0.45f else 0.12f),
-            spotColor = Color.Black.copy(alpha = if (ext.isDark) 0.50f else 0.10f)
+            ambientColor = Color.Black.copy(alpha = if (ext.isDark) 0.35f else 0.06f),
+            spotColor = Color.Black.copy(alpha = if (ext.isDark) 0.45f else 0.07f)
         )
         .clip(shape)
         .background(backgroundColor)
-        .border(BorderStroke(1.dp, bevelBrush), shape)
+        .border(BorderStroke(1.dp, rimBrush), shape)
         .let { if (onClick != null) it.clickable(onClick = onClick) else it }
 
     Column(
@@ -72,7 +110,130 @@ fun VaultCard(
 }
 
 /**
- * Deep atmospheric layered Hero Card used for primary spending summary.
+ * Circular frosted glass icon button (48.dp touch target) matching top-bar bell & filter buttons.
+ */
+@Composable
+fun FrostedCircleButton(
+    onClick: () -> Unit,
+    icon: ImageVector,
+    contentDescription: String,
+    modifier: Modifier = Modifier,
+    showBadgeDot: Boolean = false,
+    tint: Color = MaterialTheme.colorScheme.onSurface
+) {
+    val ext = ExpenseTheme.extended
+    Box(
+        modifier = modifier
+            .size(48.dp)
+            .shadow(
+                elevation = if (ext.isDark) 8.dp else 8.dp,
+                shape = CircleShape,
+                ambientColor = Color.Black.copy(alpha = if (ext.isDark) 0.35f else 0.07f),
+                spotColor = Color.Black.copy(alpha = if (ext.isDark) 0.40f else 0.08f)
+            )
+            .clip(CircleShape)
+            .background(ext.glassSurfaceStrong)
+            .border(
+                1.dp,
+                Brush.verticalGradient(listOf(ext.cardTopHighlight, ext.cardBorder.copy(alpha = 0.7f))),
+                CircleShape
+            )
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = contentDescription,
+            tint = tint,
+            modifier = Modifier.size(22.dp)
+        )
+        if (showBadgeDot) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(top = 10.dp, end = 10.dp)
+                    .size(9.dp)
+                    .clip(CircleShape)
+                    .background(ext.expense)
+                    .border(1.5.dp, Color.White, CircleShape)
+            )
+        }
+    }
+}
+
+/**
+ * Centered pill frosted glass Search input matching reference screenshot.
+ */
+@Composable
+fun FrostedSearchPill(
+    value: String,
+    onValueChange: (String) -> Unit,
+    placeholder: String = "Search",
+    modifier: Modifier = Modifier
+) {
+    val ext = ExpenseTheme.extended
+    val shape = RoundedCornerShape(50)
+    Row(
+        modifier = modifier
+            .height(48.dp)
+            .shadow(
+                elevation = if (ext.isDark) 8.dp else 8.dp,
+                shape = shape,
+                ambientColor = Color.Black.copy(alpha = if (ext.isDark) 0.32f else 0.05f),
+                spotColor = Color.Black.copy(alpha = if (ext.isDark) 0.36f else 0.06f)
+            )
+            .clip(shape)
+            .background(ext.glassSurfaceStrong)
+            .border(
+                1.dp,
+                Brush.verticalGradient(listOf(ext.cardTopHighlight, ext.cardBorder.copy(alpha = 0.7f))),
+                shape
+            )
+            .padding(horizontal = 14.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(
+            imageVector = Icons.Rounded.Search,
+            contentDescription = "Search",
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(20.dp)
+        )
+        Spacer(Modifier.width(8.dp))
+        Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+            if (value.isEmpty()) {
+                Text(
+                    text = placeholder,
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            BasicTextField(
+                value = value,
+                onValueChange = onValueChange,
+                singleLine = true,
+                textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface),
+                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+        if (value.isNotEmpty()) {
+            IconButton(
+                onClick = { onValueChange("") },
+                modifier = Modifier.size(32.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Close,
+                    contentDescription = "Clear search",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(16.dp)
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Deep atmospheric layered Hero Card used for primary transaction detail hero banner.
  */
 @Composable
 fun HeroVaultCard(
@@ -80,12 +241,12 @@ fun HeroVaultCard(
     content: @Composable ColumnScope.() -> Unit
 ) {
     val ext = ExpenseTheme.extended
-    val shape = RoundedCornerShape(26.dp)
+    val shape = RoundedCornerShape(28.dp)
     val bgBrush = Brush.linearGradient(
         colors = listOf(ext.heroStart, ext.heroEnd)
     )
     val rimBrush = Brush.verticalGradient(
-        colors = listOf(Color.White.copy(alpha = 0.28f), Color.White.copy(alpha = 0.04f))
+        colors = listOf(Color.White.copy(alpha = 0.34f), Color.White.copy(alpha = 0.06f))
     )
 
     Box(
@@ -94,8 +255,8 @@ fun HeroVaultCard(
             .shadow(
                 elevation = 16.dp,
                 shape = shape,
-                ambientColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.28f),
-                spotColor = Color.Black.copy(alpha = 0.55f)
+                ambientColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.24f),
+                spotColor = Color.Black.copy(alpha = 0.32f)
             )
             .clip(shape)
             .background(bgBrush)
@@ -145,7 +306,7 @@ fun SectionHeader(
             Surface(
                 onClick = onActionClick,
                 shape = RoundedCornerShape(50),
-                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f)
+                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.85f)
             ) {
                 Text(
                     text = actionLabel,
@@ -167,7 +328,7 @@ fun StatusPill(
     modifier: Modifier = Modifier
 ) {
     val bg = color.copy(alpha = 0.14f)
-    val border = color.copy(alpha = 0.35f)
+    val border = color.copy(alpha = 0.32f)
     Surface(
         onClick = { onClick?.invoke() },
         enabled = onClick != null,
@@ -255,14 +416,14 @@ fun EmptyStatePanel(
                 Spacer(Modifier.height(14.dp))
                 Surface(
                     onClick = onAction,
-                    shape = RoundedCornerShape(12.dp),
+                    shape = RoundedCornerShape(50),
                     color = MaterialTheme.colorScheme.primary
                 ) {
                     Text(
                         text = actionLabel,
                         style = MaterialTheme.typography.labelLarge,
                         color = MaterialTheme.colorScheme.onPrimary,
-                        modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp)
+                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp)
                     )
                 }
             }

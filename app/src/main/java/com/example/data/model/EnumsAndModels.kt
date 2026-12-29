@@ -4,7 +4,10 @@ enum class TransactionType(val label: String) {
     EXPENSE("Expense"),
     INCOME("Income"),
     REFUND("Refund"),
+    SELF_TRANSFER("Self Transfer"),
+    CARD_BILL_PAYMENT("Card Bill Payment"),
     TRANSFER("Transfer"),
+    INVESTMENT("Investment"),
     CASH_WITHDRAWAL("Cash Withdrawal"),
     FEE("Bank Fee"),
     REVERSAL("Reversal"),
@@ -15,6 +18,23 @@ enum class TransactionType(val label: String) {
 
     val countsAsIncome: Boolean
         get() = this == INCOME
+
+    val isSelfOrCardMovement: Boolean
+        get() = this == SELF_TRANSFER || this == CARD_BILL_PAYMENT
+
+    val hidesSpendingCategory: Boolean
+        get() = this == SELF_TRANSFER || this == CARD_BILL_PAYMENT || this == TRANSFER || this == CASH_WITHDRAWAL
+}
+
+enum class AccountType(val label: String, val shortLabel: String) {
+    SAVINGS_ACCOUNT("Savings Account", "Savings A/c"),
+    CURRENT_ACCOUNT("Current Account", "Current A/c"),
+    CREDIT_CARD("Credit Card", "Credit Card"),
+    DEBIT_CARD("Debit Card", "Debit Card"),
+    WALLET("Wallet", "Wallet"),
+    CASH("Cash", "Cash"),
+    LOAN("Loan Account", "Loan A/c"),
+    UNKNOWN("Account", "Account")
 }
 
 enum class PurchaseChannel(val label: String) {
@@ -52,6 +72,7 @@ enum class MerchantType(val label: String) {
     EDUCATION("Education"),
     INDIVIDUAL("Individual"),
     BANK("Bank"),
+    BROKERAGE("Brokerage"),
     EMPLOYER("Employer"),
     UNKNOWN("Unknown")
 }
@@ -132,8 +153,8 @@ enum class SyncIntervalOption(val label: String, val minutes: Long) {
 }
 
 enum class ThemeMode(val label: String) {
+    LIGHT("Frost Light"),
     DARK("Dark"),
-    LIGHT("Light"),
     SYSTEM("System")
 }
 
@@ -148,6 +169,7 @@ data class PeriodRange(
 data class TransactionFilters(
     val query: String = "",
     val type: TransactionType? = null,
+    val accountType: AccountType? = null,
     val categoryId: String? = null,
     val merchant: String? = null,
     val channel: PurchaseChannel? = null,
@@ -163,7 +185,7 @@ data class TransactionFilters(
 ) {
     val activeFilterCount: Int
         get() = listOfNotNull(
-            type, categoryId, merchant, channel, paymentMethod, source,
+            type, accountType, categoryId, merchant, channel, paymentMethod, source,
             reviewStatus, minAmountMinor, maxAmountMinor
         ).size + if (customStartMillis != null || customEndMillis != null) 1 else 0
 }

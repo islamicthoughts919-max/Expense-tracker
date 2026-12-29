@@ -48,6 +48,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import com.example.data.model.AccountType
 import com.example.data.model.MerchantType
 import com.example.data.model.PaymentMethod
 import com.example.data.model.PurchaseChannel
@@ -79,7 +80,9 @@ fun TransactionEditScreen(
     var merchantType by remember { mutableStateOf(MerchantType.UNKNOWN) }
     var channel by remember { mutableStateOf(PurchaseChannel.OFFLINE) }
     var paymentMethod by remember { mutableStateOf(PaymentMethod.UPI) }
+    var accountType by remember { mutableStateOf(AccountType.SAVINGS_ACCOUNT) }
     var accountLabel by remember { mutableStateOf("") }
+    var counterpartyAccount by remember { mutableStateOf("") }
     var dateMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
     var description by remember { mutableStateOf("") }
     var notes by remember { mutableStateOf("") }
@@ -98,7 +101,9 @@ fun TransactionEditScreen(
             merchantType = runCatching { MerchantType.valueOf(existing.merchantType) }.getOrDefault(MerchantType.UNKNOWN)
             channel = runCatching { PurchaseChannel.valueOf(existing.purchaseChannel) }.getOrDefault(PurchaseChannel.UNKNOWN)
             paymentMethod = runCatching { PaymentMethod.valueOf(existing.paymentMethod) }.getOrDefault(PaymentMethod.UNKNOWN)
+            accountType = runCatching { AccountType.valueOf(existing.accountType) }.getOrDefault(AccountType.UNKNOWN)
             accountLabel = existing.accountLabel
+            counterpartyAccount = existing.counterpartyAccount
             dateMillis = existing.transactionAt
             description = existing.description
             notes = existing.notes
@@ -193,35 +198,49 @@ fun TransactionEditScreen(
                 }
             }
 
-            item {
-                VaultCard {
-                    Text("Category", style = MaterialTheme.typography.titleSmall)
-                    Spacer(Modifier.height(6.dp))
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        topCategories.forEach { cat ->
-                            FilterChip(
-                                selected = categoryId == cat.id,
-                                onClick = {
-                                    categoryId = cat.id
-                                    subcategoryId = null
-                                },
-                                label = { Text(cat.name) }
-                            )
-                        }
-                    }
-                    if (subCategories.isNotEmpty()) {
-                        Spacer(Modifier.height(10.dp))
-                        Text("Subcategory (optional)", style = MaterialTheme.typography.titleSmall)
+            if (!type.hidesSpendingCategory) {
+                item {
+                    VaultCard {
+                        Text("Category", style = MaterialTheme.typography.titleSmall)
                         Spacer(Modifier.height(6.dp))
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            subCategories.forEach { sub ->
+                            topCategories.forEach { cat ->
                                 FilterChip(
-                                    selected = subcategoryId == sub.id,
-                                    onClick = { subcategoryId = if (subcategoryId == sub.id) null else sub.id },
-                                    label = { Text(sub.name) }
+                                    selected = categoryId == cat.id,
+                                    onClick = {
+                                        categoryId = cat.id
+                                        subcategoryId = null
+                                    },
+                                    label = { Text(cat.name) }
                                 )
                             }
                         }
+                        if (subCategories.isNotEmpty()) {
+                            Spacer(Modifier.height(10.dp))
+                            Text("Subcategory (optional)", style = MaterialTheme.typography.titleSmall)
+                            Spacer(Modifier.height(6.dp))
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                subCategories.forEach { sub ->
+                                    FilterChip(
+                                        selected = subcategoryId == sub.id,
+                                        onClick = { subcategoryId = if (subcategoryId == sub.id) null else sub.id },
+                                        label = { Text(sub.name) }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            } else {
+                item {
+                    VaultCard {
+                        Text(type.label, style = MaterialTheme.typography.titleSmall)
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            "Excluded from spending & income totals automatically so your analytics stay accurate.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
                 }
             }
@@ -268,14 +287,37 @@ fun TransactionEditScreen(
 
             item {
                 VaultCard {
+                    Text("Account type", style = MaterialTheme.typography.titleSmall)
+                    Spacer(Modifier.height(6.dp))
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        AccountType.entries.forEach { at ->
+                            FilterChip(
+                                selected = accountType == at,
+                                onClick = { accountType = at },
+                                label = { Text(at.shortLabel) }
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(10.dp))
                     OutlinedTextField(
                         value = accountLabel,
                         onValueChange = { accountLabel = it },
-                        label = { Text("Account label (optional, e.g., HDFC ••4821)") },
+                        label = { Text("Account / Card label (e.g., HDFC ••4821)") },
                         singleLine = true,
                         shape = RoundedCornerShape(14.dp),
                         modifier = Modifier.fillMaxWidth()
                     )
+                    if (type.hidesSpendingCategory) {
+                        Spacer(Modifier.height(10.dp))
+                        OutlinedTextField(
+                            value = counterpartyAccount,
+                            onValueChange = { counterpartyAccount = it },
+                            label = { Text("Destination account / card (optional)") },
+                            singleLine = true,
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
                     Spacer(Modifier.height(10.dp))
                     OutlinedTextField(
                         value = description,
@@ -334,17 +376,21 @@ fun TransactionEditScreen(
                             amountError = "Enter a valid amount greater than zero"
                             return@Button
                         }
+                        val finalCat = if (type.hidesSpendingCategory) null else categoryId
+                        val finalSub = if (type.hidesSpendingCategory) null else subcategoryId
                         if (existing != null) {
                             val updated = existing.copy(
                                 amountMinorUnits = minor,
                                 transactionType = type.name,
-                                categoryId = categoryId,
-                                subcategoryId = subcategoryId,
+                                categoryId = finalCat,
+                                subcategoryId = finalSub,
                                 merchantDisplayName = merchant.trim().ifBlank { existing.merchantDisplayName },
                                 merchantType = merchantType.name,
                                 purchaseChannel = channel.name,
                                 paymentMethod = paymentMethod.name,
+                                accountType = accountType.name,
                                 accountLabel = accountLabel.trim(),
+                                counterpartyAccount = counterpartyAccount.trim(),
                                 transactionAt = dateMillis,
                                 description = description.trim(),
                                 notes = notes.trim(),
@@ -355,13 +401,15 @@ fun TransactionEditScreen(
                             viewModel.createManualTransaction(
                                 amountMinorUnits = minor,
                                 type = type,
-                                categoryId = categoryId,
-                                subcategoryId = subcategoryId,
+                                categoryId = finalCat,
+                                subcategoryId = finalSub,
                                 merchantName = merchant.trim(),
                                 merchantType = merchantType,
                                 channel = channel,
                                 paymentMethod = paymentMethod,
+                                accountType = accountType,
                                 accountLabel = accountLabel,
+                                counterpartyAccount = counterpartyAccount,
                                 transactionAt = dateMillis,
                                 description = description,
                                 notes = notes,

@@ -15,6 +15,7 @@ import com.example.data.db.SyncStateEntity
 import com.example.data.db.TransactionEditHistoryEntity
 import com.example.data.db.TransactionEntity
 import com.example.data.db.TransactionSourceEntity
+import com.example.data.model.AccountType
 import com.example.data.model.InitialImportRange
 import com.example.data.model.MerchantType
 import com.example.data.model.PaymentMethod
@@ -271,6 +272,7 @@ class ExpenseViewModel(application: Application) : AndroidViewModel(application)
 
         val filtered = state.transactions.filter { t ->
             if (f.type != null && t.transactionType != f.type.name) return@filter false
+            if (f.accountType != null && t.accountType != f.accountType.name) return@filter false
             if (f.categoryId != null) {
                 val hasMatchingSplit = state.splits.any { it.transactionId == t.id && it.categoryId == f.categoryId }
                 if (t.categoryId != f.categoryId && t.subcategoryId != f.categoryId && !hasMatchingSplit) {
@@ -319,7 +321,9 @@ class ExpenseViewModel(application: Application) : AndroidViewModel(application)
         merchantType: MerchantType,
         channel: PurchaseChannel,
         paymentMethod: PaymentMethod,
+        accountType: AccountType = AccountType.UNKNOWN,
         accountLabel: String,
+        counterpartyAccount: String = "",
         transactionAt: Long,
         description: String,
         notes: String,
@@ -329,8 +333,8 @@ class ExpenseViewModel(application: Application) : AndroidViewModel(application)
         viewModelScope.launch {
             val id = repo.createManualTransaction(
                 amountMinorUnits, type, categoryId, subcategoryId, merchantName,
-                merchantType, channel, paymentMethod, accountLabel, transactionAt,
-                description, notes, tagsCsv
+                merchantType, channel, paymentMethod, accountType, accountLabel,
+                counterpartyAccount, transactionAt, description, notes, tagsCsv
             )
             _events.emit(SnackbarEvent.Message("Transaction saved"))
             onDone(id)
@@ -517,6 +521,24 @@ class ExpenseViewModel(application: Application) : AndroidViewModel(application)
         viewModelScope.launch {
             repo.clearSyncLogs()
             _events.emit(SnackbarEvent.Message("Sync log cleared (transactions untouched)"))
+        }
+    }
+
+    fun reclassifyExistingTransactions() {
+        if (_isSyncing.value) return
+        viewModelScope.launch {
+            _isSyncing.value = true
+            try {
+                val updated = repo.reclassifyExistingTransactions()
+                val msg = if (updated > 0) {
+                    "Re-analyzed & upgraded $updated transaction${if (updated == 1) "" else "s"} (manual edits preserved)"
+                } else {
+                    "All transactions are already classified with the latest rules"
+                }
+                _events.emit(SnackbarEvent.Message(msg))
+            } finally {
+                _isSyncing.value = false
+            }
         }
     }
 

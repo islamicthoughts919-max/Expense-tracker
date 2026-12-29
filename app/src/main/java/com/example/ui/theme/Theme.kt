@@ -23,12 +23,17 @@ data class ExtendedColors(
     val incomeContainer: Color,
     val refund: Color,
     val transfer: Color,
+    val cardBillPay: Color,
     val warning: Color,
     val warningContainer: Color,
     val online: Color,
     val offline: Color,
     val cardBorder: Color,
     val cardTopHighlight: Color,
+    val glassSurface: Color,
+    val glassSurfaceStrong: Color,
+    val backdropGlowMint: Color,
+    val backdropGlowIce: Color,
     val heroStart: Color,
     val heroEnd: Color,
     val textTertiary: Color
@@ -42,14 +47,19 @@ private val DarkExtended = ExtendedColors(
     incomeContainer = EmeraldContainerDark,
     refund = CyanRefundDark,
     transfer = SlateTransferDark,
+    cardBillPay = TealCardPayDark,
     warning = AmberDark,
     warningContainer = AmberContainerDark,
     online = CobaltDark,
     offline = EmeraldDark,
     cardBorder = ObsidianBorder,
     cardTopHighlight = ObsidianBorderHighlight,
-    heroStart = Color(0xFF17273C),
-    heroEnd = Color(0xFF0E2926),
+    glassSurface = ObsidianSurface,
+    glassSurfaceStrong = ObsidianSurfaceElevated,
+    backdropGlowMint = ObsidianGlowMint,
+    backdropGlowIce = ObsidianGlowIce,
+    heroStart = Color(0xFF102835),
+    heroEnd = Color(0xFF0A2E25),
     textTertiary = ObsidianTextTertiary
 )
 
@@ -61,18 +71,23 @@ private val LightExtended = ExtendedColors(
     incomeContainer = EmeraldContainerLight,
     refund = CyanRefundLight,
     transfer = SlateTransferLight,
+    cardBillPay = TealCardPayLight,
     warning = AmberLight,
     warningContainer = AmberContainerLight,
     online = CobaltLight,
     offline = EmeraldLight,
-    cardBorder = AlabasterBorder,
-    cardTopHighlight = AlabasterBorderHighlight,
-    heroStart = Color(0xFF112A3E),
-    heroEnd = Color(0xFF0B443B),
-    textTertiary = AlabasterTextTertiary
+    cardBorder = FrostBorder,
+    cardTopHighlight = FrostBorderHighlight,
+    glassSurface = FrostSurface,
+    glassSurfaceStrong = FrostSurfaceElevated,
+    backdropGlowMint = FrostGlowMint,
+    backdropGlowIce = FrostGlowIce,
+    heroStart = Color(0xFF0E2A33),
+    heroEnd = Color(0xFF0A493A),
+    textTertiary = FrostTextTertiary
 )
 
-val LocalExtendedColors = staticCompositionLocalOf { DarkExtended }
+val LocalExtendedColors = staticCompositionLocalOf { LightExtended }
 
 private val DarkColorScheme = darkColorScheme(
     primary = EmeraldDark,
@@ -89,17 +104,17 @@ private val DarkColorScheme = darkColorScheme(
     onTertiaryContainer = Color(0xFFBFDBFE),
     background = ObsidianBg,
     onBackground = ObsidianTextPrimary,
-    surface = ObsidianSurface,
+    surface = ObsidianSurfaceElevated,
     onSurface = ObsidianTextPrimary,
-    surfaceVariant = ObsidianSurfaceElevated,
+    surfaceVariant = ObsidianSurfaceHigh,
     onSurfaceVariant = ObsidianTextSecondary,
     surfaceContainerLowest = ObsidianBg,
     surfaceContainerLow = ObsidianSurface,
     surfaceContainer = ObsidianSurfaceElevated,
     surfaceContainerHigh = ObsidianSurfaceHigh,
-    surfaceContainerHighest = Color(0xFF27344E),
+    surfaceContainerHighest = Color(0xFF27384B),
     outline = ObsidianBorder,
-    outlineVariant = Color(0xFF1E293B),
+    outlineVariant = Color(0x1EFFFFFF),
     error = CoralExpenseDark,
     onError = Color(0xFF2F0810),
     errorContainer = CoralContainerDark,
@@ -110,7 +125,7 @@ private val LightColorScheme = lightColorScheme(
     primary = EmeraldLight,
     onPrimary = Color.White,
     primaryContainer = EmeraldContainerLight,
-    onPrimaryContainer = Color(0xFF064E3B),
+    onPrimaryContainer = Color(0xFF065F46),
     secondary = AmberLight,
     onSecondary = Color.White,
     secondaryContainer = AmberContainerLight,
@@ -119,36 +134,36 @@ private val LightColorScheme = lightColorScheme(
     onTertiary = Color.White,
     tertiaryContainer = CobaltContainerLight,
     onTertiaryContainer = Color(0xFF1E3A8A),
-    background = AlabasterBg,
-    onBackground = AlabasterTextPrimary,
-    surface = AlabasterSurface,
-    onSurface = AlabasterTextPrimary,
-    surfaceVariant = AlabasterSurfaceHigh,
-    onSurfaceVariant = AlabasterTextSecondary,
-    surfaceContainerLowest = AlabasterSurface,
-    surfaceContainerLow = Color(0xFFF8FAFC),
-    surfaceContainer = AlabasterSurface,
-    surfaceContainerHigh = AlabasterSurfaceHigh,
-    surfaceContainerHighest = Color(0xFFDDE5F0),
-    outline = AlabasterBorder,
-    outlineVariant = Color(0xFFE8EEF6),
+    background = FrostBg,
+    onBackground = FrostTextPrimary,
+    surface = Color.White,
+    onSurface = FrostTextPrimary,
+    surfaceVariant = FrostSurfaceHigh,
+    onSurfaceVariant = FrostTextSecondary,
+    surfaceContainerLowest = Color.White,
+    surfaceContainerLow = FrostSurfaceElevated,
+    surfaceContainer = FrostSurface,
+    surfaceContainerHigh = FrostSurfaceHigh,
+    surfaceContainerHighest = Color(0xFFDFE6EA),
+    outline = FrostBorder,
+    outlineVariant = Color(0xFFE6ECEF),
     error = CoralExpenseLight,
     onError = Color.White,
     errorContainer = CoralContainerLight,
-    onErrorContainer = Color(0xFF881337)
+    onErrorContainer = Color(0xFF991B1B)
 )
 
 val AppShapes = Shapes(
-    extraSmall = RoundedCornerShape(8.dp),
-    small = RoundedCornerShape(12.dp),
-    medium = RoundedCornerShape(18.dp),
-    large = RoundedCornerShape(22.dp),
+    extraSmall = RoundedCornerShape(10.dp),
+    small = RoundedCornerShape(14.dp),
+    medium = RoundedCornerShape(20.dp),
+    large = RoundedCornerShape(24.dp),
     extraLarge = RoundedCornerShape(28.dp)
 )
 
 @Composable
 fun ExpenseLensTheme(
-    themeMode: ThemeMode = ThemeMode.DARK,
+    themeMode: ThemeMode = ThemeMode.LIGHT,
     content: @Composable () -> Unit
 ) {
     val useDark = when (themeMode) {

@@ -3,12 +3,17 @@ package com.example.ui.navigation
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.FloatingActionButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -20,6 +25,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
@@ -99,41 +105,18 @@ fun ExpenseLensRoot(
 
     Scaffold(
         contentWindowInsets = WindowInsets.safeDrawing,
-        snackbarHost = { SnackbarHost(snackbarHostState) },
-        bottomBar = {
-            if (isTopLevel) {
-                ExpenseBottomNavBar(
-                    currentRoute = currentRoute,
-                    needsReviewCount = state.analytics.needsReviewCount,
-                    showBudgets = state.preferences.budgetsEnabled,
-                    onNavigate = { tab ->
-                        navController.navigate(tab.route) {
-                            popUpTo(TopTab.HOME.route) { saveState = true }
-                            launchSingleTop = true
-                            restoreState = true
-                        }
-                    }
-                )
-            }
-        },
-        floatingActionButton = {
-            if (currentRoute == TopTab.HOME.route || currentRoute == TopTab.ACTIVITY.route) {
-                FloatingActionButton(
-                    onClick = { navController.navigate(Routes.ADD_TXN) },
-                    containerColor = MaterialTheme.colorScheme.primary,
-                    contentColor = MaterialTheme.colorScheme.onPrimary,
-                    shape = RoundedCornerShape(18.dp),
-                    modifier = Modifier.testTag("fab_add_transaction")
-                ) {
-                    Icon(Icons.Rounded.Add, contentDescription = "Add transaction")
-                }
-            }
+        containerColor = MaterialTheme.colorScheme.background,
+        snackbarHost = {
+            SnackbarHost(
+                hostState = snackbarHostState,
+                modifier = Modifier.padding(bottom = if (isTopLevel) 84.dp else 0.dp)
+            )
         }
     ) { innerPadding ->
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(innerPadding)
+                .padding(top = innerPadding.calculateTopPadding())
         ) {
             NavHost(
                 navController = navController,
@@ -338,6 +321,44 @@ fun ExpenseLensRoot(
                         onRestore = viewModel::restoreTransaction,
                         onPermanentDelete = viewModel::permanentlyDeleteTransaction,
                         onUnignore = viewModel::unignoreSource
+                    )
+                }
+            }
+
+            if (isTopLevel) {
+                ExpenseBottomNavBar(
+                    currentRoute = currentRoute,
+                    needsReviewCount = state.analytics.needsReviewCount,
+                    showBudgets = state.preferences.budgetsEnabled,
+                    onNavigate = { tab ->
+                        navController.navigate(tab.route) {
+                            popUpTo(TopTab.HOME.route) { saveState = true }
+                            launchSingleTop = true
+                            restoreState = true
+                        }
+                    },
+                    modifier = Modifier.align(Alignment.BottomCenter)
+                )
+            }
+
+            if (currentRoute == TopTab.HOME.route || currentRoute == TopTab.ACTIVITY.route) {
+                FloatingActionButton(
+                    onClick = { navController.navigate(Routes.ADD_TXN) },
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                    shape = CircleShape,
+                    elevation = FloatingActionButtonDefaults.elevation(defaultElevation = 10.dp),
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .windowInsetsPadding(WindowInsets.navigationBars)
+                        .padding(end = 20.dp, bottom = 88.dp)
+                        .size(58.dp)
+                        .testTag("fab_add_transaction")
+                ) {
+                    Icon(
+                        Icons.Rounded.Add,
+                        contentDescription = "Add transaction",
+                        modifier = Modifier.size(28.dp)
                     )
                 }
             }

@@ -113,8 +113,15 @@ fun ReviewInboxScreen(
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(txn.merchantDisplayName, style = MaterialTheme.typography.titleMedium)
+                                val subLabel = when (txn.transactionType) {
+                                    "SELF_TRANSFER" -> "Self Transfer"
+                                    "CARD_BILL_PAYMENT" -> "Card Bill Payment"
+                                    "TRANSFER" -> "Transfer"
+                                    "CASH_WITHDRAWAL" -> "ATM Cash"
+                                    else -> catMap[txn.categoryId]?.name ?: "Uncategorised"
+                                }
                                 Text(
-                                    catMap[txn.categoryId]?.name ?: "Uncategorised",
+                                    subLabel,
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )

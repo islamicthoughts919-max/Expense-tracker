@@ -84,6 +84,9 @@ data class PeriodAnalytics(
     val incomeMinor: Long,
     val netCashFlowMinor: Long,
     val transfersMinor: Long,
+    val selfTransfersMinor: Long = 0L,
+    val cardBillPaymentsMinor: Long = 0L,
+    val investmentsMinor: Long = 0L,
     val cashWithdrawalsMinor: Long,
     val previousGrossExpenseMinor: Long,
     val expenseDeltaPercent: Float?,
@@ -225,6 +228,9 @@ object AnalyticsEngine {
         var refunds = 0L
         var income = 0L
         var transfers = 0L
+        var selfTransfers = 0L
+        var cardBillPayments = 0L
+        var investments = 0L
         var cashWithdrawals = 0L
 
         currentTxns.forEach { t ->
@@ -232,7 +238,10 @@ object AnalyticsEngine {
                 TransactionType.EXPENSE, TransactionType.FEE -> grossExpense += t.amountMinorUnits
                 TransactionType.REFUND -> refunds += t.amountMinorUnits
                 TransactionType.INCOME -> income += t.amountMinorUnits
+                TransactionType.SELF_TRANSFER -> selfTransfers += t.amountMinorUnits
+                TransactionType.CARD_BILL_PAYMENT -> cardBillPayments += t.amountMinorUnits
                 TransactionType.TRANSFER -> transfers += t.amountMinorUnits
+                TransactionType.INVESTMENT -> investments += t.amountMinorUnits
                 TransactionType.CASH_WITHDRAWAL -> cashWithdrawals += t.amountMinorUnits
                 TransactionType.REVERSAL, TransactionType.OTHER -> Unit
             }
@@ -348,8 +357,8 @@ object AnalyticsEngine {
             }
             .sortedByDescending { it.totalMinorUnits }
 
-        // Trend bars (6 buckets across the selected range)
-        val trendBars = buildTrendBars(currentTxns, range)
+        // Trend bars (6 monthly buckets for month/year views, or 6 slices for shorter ranges)
+        val trendBars = buildTrendBars(eligible, currentTxns, range)
 
         // Daily totals map for calendar heatmap (keyed by YYYYMMDD integer)
         val dailyTotals = mutableMapOf<Int, Long>()
@@ -378,6 +387,9 @@ object AnalyticsEngine {
             incomeMinor = income,
             netCashFlowMinor = netCashFlow,
             transfersMinor = transfers,
+            selfTransfersMinor = selfTransfers,
+            cardBillPaymentsMinor = cardBillPayments,
+            investmentsMinor = investments,
             cashWithdrawalsMinor = cashWithdrawals,
             previousGrossExpenseMinor = prevGrossExpense,
             expenseDeltaPercent = expenseDelta,
@@ -394,14 +406,47 @@ object AnalyticsEngine {
         )
     }
 
-    private fun buildTrendBars(txns: List<TransactionEntity>, range: PeriodRange): List<TimeBucketBar> {
+    private fun buildTrendBars(
+        allEligible: List<TransactionEntity>,
+        currentTxns: List<TransactionEntity>,
+        range: PeriodRange
+    ): List<TimeBucketBar> {
+        val isMonthView = range.label == "This Month" || range.label == "Last Month"
+        if (isMonthView) {
+            val monthNames = arrayOf("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+            val endCal = Calendar.getInstance().apply {
+                timeInMillis = range.endMillis
+                set(Calendar.DAY_OF_MONTH, 1)
+                set(Calendar.HOUR_OF_DAY, 0)
+                set(Calendar.MINUTE, 0)
+                set(Calendar.SECOND, 0)
+                set(Calendar.MILLISECOND, 0)
+            }
+            return (5 downTo 0).map { offset ->
+                val ms = (endCal.clone() as Calendar).apply { add(Calendar.MONTH, -offset) }
+                val me = (ms.clone() as Calendar).apply {
+                    set(Calendar.DAY_OF_MONTH, getActualMaximum(Calendar.DAY_OF_MONTH))
+                    set(Calendar.HOUR_OF_DAY, 23)
+                    set(Calendar.MINUTE, 59)
+                    set(Calendar.SECOND, 59)
+                    set(Calendar.MILLISECOND, 999)
+                }
+                val slice = allEligible.filter { it.transactionAt in ms.timeInMillis..me.timeInMillis }
+                val exp = slice.filter { runCatching { TransactionType.valueOf(it.transactionType) }.getOrNull()?.countsAsExpense == true }
+                    .sumOf { it.amountMinorUnits }
+                val inc = slice.filter { it.transactionType == TransactionType.INCOME.name }
+                    .sumOf { it.amountMinorUnits }
+                val lbl = "${monthNames[ms.get(Calendar.MONTH)]}\n${ms.get(Calendar.YEAR)}"
+                TimeBucketBar(lbl, ms.timeInMillis, me.timeInMillis, exp, inc)
+            }
+        }
         val bucketCount = 6
         val totalSpan = (range.endMillis - range.startMillis).coerceAtLeast(1L)
         val step = (totalSpan + bucketCount - 1) / bucketCount
         return (0 until bucketCount).map { i ->
             val bs = range.startMillis + i * step
             val be = if (i == bucketCount - 1) range.endMillis else (bs + step - 1)
-            val slice = txns.filter { it.transactionAt in bs..be }
+            val slice = currentTxns.filter { it.transactionAt in bs..be }
             val exp = slice.filter { runCatching { TransactionType.valueOf(it.transactionType) }.getOrNull()?.countsAsExpense == true }
                 .sumOf { it.amountMinorUnits }
             val inc = slice.filter { it.transactionType == TransactionType.INCOME.name }

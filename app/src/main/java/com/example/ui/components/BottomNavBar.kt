@@ -1,6 +1,24 @@
 package com.example.ui.components
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Analytics
 import androidx.compose.material.icons.outlined.Home
@@ -12,19 +30,24 @@ import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.PieChart
 import androidx.compose.material.icons.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.Settings
-import androidx.compose.material3.Badge
-import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.example.ui.theme.ExpenseTheme
 
 enum class TopTab(
     val route: String,
@@ -36,59 +59,107 @@ enum class TopTab(
     ACTIVITY("activity", "Activity", Icons.Rounded.ReceiptLong, Icons.Outlined.ReceiptLong),
     INSIGHTS("insights", "Insights", Icons.Rounded.Analytics, Icons.Outlined.Analytics),
     BUDGETS("budgets", "Budgets", Icons.Rounded.PieChart, Icons.Outlined.PieChartOutline),
-    SETTINGS("settings", "Settings", Icons.Rounded.Settings, Icons.Outlined.Settings)
+    SETTINGS("settings", "More", Icons.Rounded.Settings, Icons.Outlined.Settings)
 }
 
+/**
+ * Floating pill-shaped frosted glass navigation bar matching the reference screenshot.
+ * Respects WindowInsets.navigationBars so it never overlaps gesture/3-button system bars.
+ */
 @Composable
 fun ExpenseBottomNavBar(
     currentRoute: String?,
     needsReviewCount: Int,
     showBudgets: Boolean,
-    onNavigate: (TopTab) -> Unit
+    onNavigate: (TopTab) -> Unit,
+    modifier: Modifier = Modifier
 ) {
+    val ext = ExpenseTheme.extended
     val tabs = if (showBudgets) TopTab.entries else TopTab.entries.filter { it != TopTab.BUDGETS }
+    val shape = RoundedCornerShape(34.dp)
 
-    NavigationBar(
-        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-        tonalElevation = 8.dp
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .windowInsetsPadding(WindowInsets.navigationBars)
+            .padding(horizontal = 18.dp, vertical = 10.dp),
+        contentAlignment = Alignment.Center
     ) {
-        tabs.forEach { tab ->
-            val selected = currentRoute == tab.route
-            NavigationBarItem(
-                selected = selected,
-                onClick = { onNavigate(tab) },
-                modifier = Modifier.testTag("nav_${tab.route}"),
-                icon = {
-                    val iconComposable = @Composable {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(66.dp)
+                .shadow(
+                    elevation = if (ext.isDark) 20.dp else 18.dp,
+                    shape = shape,
+                    ambientColor = Color.Black.copy(alpha = if (ext.isDark) 0.45f else 0.12f),
+                    spotColor = Color.Black.copy(alpha = if (ext.isDark) 0.50f else 0.14f)
+                )
+                .clip(shape)
+                .background(
+                    if (ext.isDark) Color(0xE0131F2B) else Color(0xECFFFFFF)
+                )
+                .border(
+                    width = 1.dp,
+                    brush = Brush.verticalGradient(
+                        listOf(ext.cardTopHighlight, ext.cardBorder.copy(alpha = 0.7f))
+                    ),
+                    shape = shape
+                )
+                .padding(horizontal = 8.dp),
+            horizontalArrangement = Arrangement.SpaceEvenly,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            tabs.forEach { tab ->
+                val selected = currentRoute == tab.route
+                val tint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.78f)
+                val interaction = remember { MutableInteractionSource() }
+
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .minimumInteractiveComponentSize()
+                        .clip(RoundedCornerShape(22.dp))
+                        .clickable(
+                            interactionSource = interaction,
+                            indication = null,
+                            onClick = { onNavigate(tab) }
+                        )
+                        .padding(vertical = 6.dp)
+                        .testTag("nav_${tab.route}"),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center
+                ) {
+                    Box(contentAlignment = Alignment.TopEnd) {
                         Icon(
                             imageVector = if (selected) tab.activeIcon else tab.inactiveIcon,
                             contentDescription = tab.label,
-                            modifier = Modifier.size(22.dp)
+                            tint = tint,
+                            modifier = Modifier.size(23.dp)
                         )
-                    }
-                    if (tab == TopTab.ACTIVITY && needsReviewCount > 0) {
-                        BadgedBox(badge = { Badge { Text(needsReviewCount.toString()) } }) {
-                            iconComposable()
+                        if (tab == TopTab.ACTIVITY && needsReviewCount > 0) {
+                            Box(
+                                modifier = Modifier
+                                    .offset(x = 5.dp, y = (-2).dp)
+                                    .size(8.dp)
+                                    .clip(CircleShape)
+                                    .background(ext.expense)
+                                    .border(1.dp, Color.White, CircleShape)
+                            )
                         }
-                    } else {
-                        iconComposable()
                     }
-                },
-                label = {
+                    Spacer(Modifier.height(2.dp))
                     Text(
                         text = tab.label,
-                        style = MaterialTheme.typography.labelMedium,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = 10.sp,
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                        ),
+                        color = tint,
                         maxLines = 1
                     )
-                },
-                colors = NavigationBarItemDefaults.colors(
-                    selectedIconColor = MaterialTheme.colorScheme.primary,
-                    selectedTextColor = MaterialTheme.colorScheme.primary,
-                    indicatorColor = MaterialTheme.colorScheme.primaryContainer,
-                    unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                    unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            )
+                }
+            }
         }
     }
 }

@@ -43,6 +43,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.db.TransactionEntity
+import com.example.data.model.AccountType
 import com.example.data.model.MerchantType
 import com.example.data.model.PaymentMethod
 import com.example.data.model.PurchaseChannel
@@ -117,6 +118,7 @@ fun TransactionDetailScreen(
         }
 
         val type = runCatching { TransactionType.valueOf(current.transactionType) }.getOrDefault(TransactionType.OTHER)
+        val accountType = runCatching { AccountType.valueOf(current.accountType) }.getOrDefault(AccountType.UNKNOWN)
         val method = runCatching { PaymentMethod.valueOf(current.paymentMethod) }.getOrDefault(PaymentMethod.UNKNOWN)
         val channel = runCatching { PurchaseChannel.valueOf(current.purchaseChannel) }.getOrDefault(PurchaseChannel.UNKNOWN)
         val mType = runCatching { MerchantType.valueOf(current.merchantType) }.getOrDefault(MerchantType.UNKNOWN)
@@ -142,7 +144,9 @@ fun TransactionDetailScreen(
                             TransactionType.INCOME -> ext.income
                             TransactionType.REFUND -> ext.refund
                             TransactionType.CASH_WITHDRAWAL -> ext.warning
-                            TransactionType.TRANSFER -> ext.transfer
+                            TransactionType.SELF_TRANSFER, TransactionType.TRANSFER -> ext.transfer
+                            TransactionType.CARD_BILL_PAYMENT -> ext.cardBillPay
+                            TransactionType.INVESTMENT -> ext.online
                             else -> ext.expense
                         })
                         if (current.isSampleData) {
@@ -214,12 +218,25 @@ fun TransactionDetailScreen(
                         }
                     }
                     Spacer(Modifier.height(6.dp))
-                    DetailProp("Category", catMap[current.categoryId]?.name ?: "Uncategorised", overriddenMap.containsKey("categoryId"))
-                    DetailProp("Subcategory", catMap[current.subcategoryId]?.name ?: "—", overriddenMap.containsKey("subcategoryId"))
+                    val categoryDisplay = when {
+                        type == TransactionType.SELF_TRANSFER -> "Self Transfer (excluded from spending)"
+                        type == TransactionType.CARD_BILL_PAYMENT -> "Card Bill Payment (no double-counting)"
+                        type == TransactionType.TRANSFER -> "Transfer (excluded from spending)"
+                        type == TransactionType.CASH_WITHDRAWAL -> "ATM Cash Withdrawal"
+                        else -> catMap[current.categoryId]?.name ?: "Uncategorised"
+                    }
+                    DetailProp("Category", categoryDisplay, overriddenMap.containsKey("categoryId"))
+                    if (!type.hidesSpendingCategory) {
+                        DetailProp("Subcategory", catMap[current.subcategoryId]?.name ?: "—", overriddenMap.containsKey("subcategoryId"))
+                    }
+                    DetailProp("Account type", accountType.label, overriddenMap.containsKey("accountType"))
+                    DetailProp("Account", current.accountLabel.ifBlank { "—" }, overriddenMap.containsKey("accountLabel"))
+                    if (current.counterpartyAccount.isNotBlank()) {
+                        DetailProp("To / Counterparty", current.counterpartyAccount, overriddenMap.containsKey("counterpartyAccount"))
+                    }
                     DetailProp("Merchant type", mType.label, overriddenMap.containsKey("merchantType"))
                     DetailProp("Purchase channel", channel.label, overriddenMap.containsKey("purchaseChannel"))
                     DetailProp("Payment method", method.label, overriddenMap.containsKey("paymentMethod"))
-                    DetailProp("Account", current.accountLabel.ifBlank { "—" }, overriddenMap.containsKey("accountLabel"))
                     DetailProp("Source", source.label, false)
                     if (current.notes.isNotBlank()) DetailProp("Notes", current.notes, overriddenMap.containsKey("notes"))
                     if (current.tagsCsv.isNotBlank()) DetailProp("Tags", current.tagsCsv, overriddenMap.containsKey("tagsCsv"))

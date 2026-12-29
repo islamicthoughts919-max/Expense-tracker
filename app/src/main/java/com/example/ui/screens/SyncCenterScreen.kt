@@ -127,6 +127,35 @@ fun SyncCenterScreen(
                 }
             }
 
+            // Re-analyze existing transactions card
+            item {
+                VaultCard {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Smart re-classification", style = MaterialTheme.typography.titleMedium)
+                            Text(
+                                "Re-analyze imported SMS for credit card spends, bill payments, UPI, and cross-account self-transfers. Your manual edits stay locked.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Spacer(Modifier.width(10.dp))
+                        Button(
+                            onClick = { viewModel.reclassifyExistingTransactions() },
+                            enabled = !state.isSyncing,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.testTag("sync_center_reclassify")
+                        ) {
+                            Text("Re-analyze")
+                        }
+                    }
+                }
+            }
+
             // SMS Source Card
             item {
                 val status = runCatching { SyncStatus.valueOf(smsState?.lastStatus ?: SyncStatus.PERMISSION_REQUIRED.name) }

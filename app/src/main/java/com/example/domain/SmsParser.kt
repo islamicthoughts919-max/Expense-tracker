@@ -1,5 +1,6 @@
 package com.example.domain
 
+import com.example.data.model.AccountType
 import com.example.data.model.MerchantType
 import com.example.data.model.PaymentMethod
 import com.example.data.model.PurchaseChannel
@@ -12,11 +13,15 @@ data class ParsedSmsCandidate(
     val timestampMillis: Long,
     val amountMinorUnits: Long,
     val transactionType: TransactionType,
+    val accountType: AccountType = AccountType.UNKNOWN,
     val merchantDisplayName: String,
     val merchantType: MerchantType,
     val purchaseChannel: PurchaseChannel,
     val paymentMethod: PaymentMethod,
     val accountLabel: String,
+    val counterpartyAccount: String = "",
+    val suggestedCategoryId: String? = null,
+    val suggestedSubcategoryId: String? = null,
     val referenceNumber: String,
     val snippet: String,
     val confidence: Float,
@@ -24,15 +29,39 @@ data class ParsedSmsCandidate(
 )
 
 /**
- * Deterministic on-device financial SMS parser tailored for Indian banks, UPI apps, cards,
- * wallets, ATMs, and utility providers. Strictly excludes OTPs, promos, and balance-only alerts.
+ * Deterministic on-device financial SMS parser tailored for Indian banks, credit cards,
+ * UPI apps (P2M/P2A), IMPS/NEFT/RTGS, wallets, ATMs, mandates, and self-transfers.
+ *
+ * Strictly ignores OTPs, promos, loan offers, credit card statement/due reminders,
+ * failed/declined non-debit alerts, reward points, and balance-only alerts.
  */
 object SmsParser {
-    private val otpRegex = Regex("""\b(otp|one[\s-]?time[\s-]?password|verification\s+code|do\s+not\s+share|login\s+code)\b""", RegexOption.IGNORE_CASE)
-    private val promoRegex = Regex("""\b(offer|cashback\s+up\s+to|discount|flat\s+\d+%|voucher|pre[\s-]?approved|apply\s+now|win\s+rs|congratulations|eligible\s+for\s+loan|emi\s+available|save\s+up\s+to)\b""", RegexOption.IGNORE_CASE)
-    private val balanceOnlyRegex = Regex("""\b(available\s+balance|avl\.?\s*bal|current\s+bal|total\s+bal|closing\s+bal)\b""", RegexOption.IGNORE_CASE)
-    private val transactionVerbRegex = Regex(
-        """\b(debited|credited|spent|paid|sent|received|withdrawn|atm|refund(?:ed)?|reversed|reversal|failed|charged|purchase|txn|transaction|deducted|auto[\s-]?debit|upi\s+ref)\b""",
+    private val otpRegex = Regex(
+        """\b(otp|one[\s-]?time[\s-]?password|verification\s+code|do\s+not\s+share|login\s+code|cvv|mpin|secret\s+pin)\b""",
+        RegexOption.IGNORE_CASE
+    )
+    private val promoRegex = Regex(
+        """\b(offer|cashback\s+up\s+to|discount|flat\s+\d+%|voucher|pre[\s-]?approved|apply\s+now|win\s+rs|congratulations|eligible\s+for\s+loan|emi\s+available|save\s+up\s+to|unlock|upgrade\s+your\s+card|credit\s+limit\s+increase|instant\s+loan)\b""",
+        RegexOption.IGNORE_CASE
+    )
+    private val statementReminderRegex = Regex(
+        """\b(statement\s+(?:has\s+been\s+)?generated|e[\s-]?statement|bill\s+is\s+due|payment\s+due\s+on|due\s+date\s+is|minimum\s+amount\s+due|total\s+amount\s+due|kindly\s+pay|reminder\s+to\s+pay|overdue|upcoming\s+auto[\s-]?debit|mandate\s+(?:registered|created|scheduled|will\s+be\s+debited)|will\s+be\s+auto[\s-]?debited)\b""",
+        RegexOption.IGNORE_CASE
+    )
+    private val failedNoDebitRegex = Regex(
+        """\b(declined|could\s+not\s+be\s+processed|transaction\s+failed|payment\s+failed|insufficient\s+(?:funds|balance)|incorrect\s+pin|blocked|expired)\b""",
+        RegexOption.IGNORE_CASE
+    )
+    private val balanceOnlyRegex = Regex(
+        """\b(available\s+balance|avl\.?\s*bal|current\s+bal|total\s+bal|closing\s+bal|reward\s+points?)\b""",
+        RegexOption.IGNORE_CASE
+    )
+    private val debitVerbRegex = Regex(
+        """\b(debited|spent|paid|sent|withdrawn|wdl|deducted|purchase(?:d)?|charged|auto[\s-]?debit(?:ed)?|dr\s+for|transferred|trf\s+to|billed)\b""",
+        RegexOption.IGNORE_CASE
+    )
+    private val creditVerbRegex = Regex(
+        """\b(credited|received|deposited|refund(?:ed)?|reversed|reversal|cr\s+by|payment\s+received)\b""",
         RegexOption.IGNORE_CASE
     )
     private val amountRegex = Regex(
@@ -40,38 +69,62 @@ object SmsParser {
         RegexOption.IGNORE_CASE
     )
     private val amountAfterVerbRegex = Regex(
-        """(?:debited|credited|spent|paid|withdrawn|received|refund(?:ed)?)\s+(?:by|for|with|of)?\s*(?:rs\.?|inr|₹)?\s*([0-9][0-9,]*(?:\.[0-9]{1,2})?)""",
+        """(?:debited|credited|spent|paid|withdrawn|received|refund(?:ed)?|sent|deducted|charged)\s+(?:by|for|with|of|rs\.?|inr|₹)?\s*(?:rs\.?|inr|₹)?\s*([0-9][0-9,]*(?:\.[0-9]{1,2})?)""",
         RegexOption.IGNORE_CASE
     )
     private val accountSuffixRegex = Regex(
-        """(?:a/c|acct|account|card|xx|x{2,})\s*([x*]*\d{3,4})""",
+        """(?:a/c|acct|account|card(?:\s+ending)?|xx|x{2,}|\*{2,})\s*(?:no\.?)?\s*[x*]*(\d{3,4})\b""",
         RegexOption.IGNORE_CASE
     )
     private val refRegex = Regex(
-        """(?:ref(?:\s*no\.?|\s*id)?|utr|upi\s*ref|txn\s*id)[:\s#-]*([A-Za-z0-9]{6,22})""",
+        """(?:ref(?:\s*no\.?|\s*id)?|utr(?:\s*no\.?)?|upi\s*ref(?:\s*no\.?)?|rrn|txn\s*id|imps\s*ref)[:\s#-]*([A-Za-z0-9]{6,22})""",
         RegexOption.IGNORE_CASE
     )
-    private val merchantAtRegex = Regex(
-        """(?:at|to|towards|for|via\s+upi\s+to|info[:\s]+(?:upi/)?|vpa\s+)\s*([A-Za-z0-9][A-Za-z0-9 &*._-]{2,34})""",
+    private val upiSlashMerchantRegex = Regex(
+        """upi/(?:dr|cr|p2m|p2a)/[0-9a-z]+/([^/\n,;]{2,36})""",
         RegexOption.IGNORE_CASE
     )
-    private val bankSenderMap = mapOf(
+    private val merchantPatterns = listOf(
+        Regex("""\bat\s+([A-Za-z0-9][A-Za-z0-9 &*'._/-]{1,36}?)(?=\s+(?:on|via|using|ref|avl|avail|bal|not|if|call|txn|info|upi)\b|[.;,]|$)""", RegexOption.IGNORE_CASE),
+        Regex("""\btowards\s+([A-Za-z0-9][A-Za-z0-9 &*'._/-]{1,36}?)(?=\s+(?:on|via|using|ref|avl|avail|bal|not|if|call|txn|info)\b|[.;,]|$)""", RegexOption.IGNORE_CASE),
+        Regex("""\bto\s+([A-Za-z0-9][A-Za-z0-9 &*'._/@-]{1,36}?)(?=\s+(?:on|via|using|ref|avl|avail|bal|not|if|call|txn|info|from|upi)\b|[.;,]|$)""", RegexOption.IGNORE_CASE),
+        Regex("""\binfo[:\s]+(?:upi/|imps/|neft/|rtgs/|bil/|pos/)?([^.,;\n]{2,38})""", RegexOption.IGNORE_CASE),
+        Regex("""\bvpa\s+([A-Za-z0-9._-]+@[A-Za-z0-9]+)""", RegexOption.IGNORE_CASE),
+        Regex("""\bfrom\s+([A-Za-z0-9][A-Za-z0-9 &*'._/-]{1,32}?)(?=\s+(?:on|via|ref|avl|bal|upi|to)\b|[.;,]|$)""", RegexOption.IGNORE_CASE)
+    )
+
+    private val bankSenderMap = linkedMapOf(
         "HDFC" to "HDFC Bank",
         "ICICI" to "ICICI Bank",
         "SBI" to "SBI",
         "AXIS" to "Axis Bank",
         "KOTAK" to "Kotak Bank",
         "IDFC" to "IDFC First",
-        "YES" to "Yes Bank",
+        "YESBK" to "Yes Bank",
+        "YESBNK" to "Yes Bank",
         "INDUS" to "IndusInd",
         "PNB" to "PNB",
         "BOB" to "Bank of Baroda",
+        "CANBNK" to "Canara Bank",
         "CANARA" to "Canara Bank",
+        "UNION" to "Union Bank",
+        "FEDBK" to "Federal Bank",
+        "FEDERAL" to "Federal Bank",
+        "RBL" to "RBL Bank",
+        "HSBC" to "HSBC",
+        "CITI" to "Citibank",
+        "AMEX" to "Amex",
+        "ONECRD" to "OneCard",
+        "ONECARD" to "OneCard",
+        "SLICE" to "Slice",
+        "JUPITR" to "Jupiter",
+        "FIBANK" to "Fi Money",
         "PAYTM" to "Paytm",
         "GPAY" to "Google Pay",
+        "PHNPE" to "PhonePe",
         "PHONEPE" to "PhonePe",
-        "AMEX" to "Amex",
-        "ONECRD" to "OneCard"
+        "AMZPAY" to "Amazon Pay",
+        "CRED" to "CRED"
     )
 
     fun parse(
@@ -83,21 +136,38 @@ object SmsParser {
         val text = body.replace("\n", " ").replace(Regex("\\s+"), " ").trim()
         if (text.length < 16) return null
 
-        // Hard exclusions: OTPs and promos
-        if (otpRegex.containsMatchIn(text)) return null
-        if (promoRegex.containsMatchIn(text) && !text.contains("debited", true) && !text.contains("spent", true)) {
+        val lower = text.lowercase(Locale.ROOT)
+
+        // Hard exclusions: OTPs, promos, loan spam, statement/due reminders
+        if (otpRegex.containsMatchIn(lower)) return null
+        if (promoRegex.containsMatchIn(lower) && !debitVerbRegex.containsMatchIn(lower) && !creditVerbRegex.containsMatchIn(lower)) {
             return null
         }
-
-        // Must have a transaction verb (not just balance-only)
-        val hasTxnVerb = transactionVerbRegex.containsMatchIn(text)
-        if (!hasTxnVerb) return null
-        if (balanceOnlyRegex.containsMatchIn(text) &&
-            !Regex("""\b(debited|credited|spent|paid|sent|withdrawn|refund|reversed|charged|deducted|purchase)\b""", RegexOption.IGNORE_CASE).containsMatchIn(text)
+        // Reject credit card bill generated / due reminders / pre-debit notifications
+        if (statementReminderRegex.containsMatchIn(lower) &&
+            !lower.contains("payment received") &&
+            !lower.contains("has been debited") &&
+            !lower.contains("debited from") &&
+            !lower.contains("spent on")
+        ) {
+            return null
+        }
+        // Reject declined/failed attempts unless explicitly describing a reversal/refund
+        if (failedNoDebitRegex.containsMatchIn(lower) &&
+            !lower.contains("revers") &&
+            !lower.contains("refund")
         ) {
             return null
         }
 
+        val isDebit = debitVerbRegex.containsMatchIn(lower)
+        val isCredit = creditVerbRegex.containsMatchIn(lower)
+        if (!isDebit && !isCredit) return null
+
+        if (balanceOnlyRegex.containsMatchIn(lower) && !isDebit && !isCredit) return null
+
+        // Special case: "spent Rs.X on card ... credited back" -> prefer credit/reversal;
+        // "payment of Rs.X received towards card" -> credit side of card bill payment
         val amountStr = amountRegex.find(text)?.groupValues?.getOrNull(1)
             ?: amountAfterVerbRegex.find(text)?.groupValues?.getOrNull(1)
             ?: return null
@@ -105,162 +175,114 @@ object SmsParser {
         val amountMinor = CurrencyFormatter.parseRupeesToMinorUnits(amountStr) ?: return null
         if (amountMinor <= 0L) return null
 
-        val lower = text.lowercase(Locale.ROOT)
-
-        // Transaction type detection
-        val type = when {
-            lower.contains("reversed") || lower.contains("reversal") || lower.contains("failed") && lower.contains("debit") ->
-                TransactionType.REVERSAL
-            lower.contains("refund") || lower.contains("cashback credited") ->
-                TransactionType.REFUND
-            lower.contains("atm") && (lower.contains("withdrawn") || lower.contains("withdrawal") || lower.contains("wdl")) ->
-                TransactionType.CASH_WITHDRAWAL
-            lower.contains("fee") || lower.contains("charges") || lower.contains("penalty") ->
-                TransactionType.FEE
-            lower.contains("self transfer") || lower.contains("own account") ->
-                TransactionType.TRANSFER
-            lower.contains("credited") || lower.contains("received") || lower.contains("deposited") ->
-                TransactionType.INCOME
-            lower.contains("debited") || lower.contains("spent") || lower.contains("paid") ||
-                lower.contains("sent") || lower.contains("deducted") || lower.contains("purchase") ||
-                lower.contains("charged") || lower.contains("auto-debit") ->
-                TransactionType.EXPENSE
-            else -> TransactionType.OTHER
-        }
-
-        // Payment method inference (only when supported by evidence)
-        val paymentMethod = when {
-            lower.contains("auto-debit") || lower.contains("autopay") || lower.contains("mandate") || lower.contains("nach") ->
-                PaymentMethod.AUTO_DEBIT
-            lower.contains("upi") || lower.contains("vpa") || lower.contains("@ok") || lower.contains("@ybl") || lower.contains("@paytm") ->
-                PaymentMethod.UPI
-            lower.contains("credit card") || lower.contains("cc ") ->
-                PaymentMethod.CREDIT_CARD
-            lower.contains("debit card") || lower.contains("dc ") || lower.contains("atm") ->
-                PaymentMethod.DEBIT_CARD
-            lower.contains("netbanking") || lower.contains("net banking") || lower.contains("imps") || lower.contains("neft") || lower.contains("rtgs") ->
-                PaymentMethod.NET_BANKING
-            lower.contains("wallet") ->
-                PaymentMethod.WALLET
-            else -> PaymentMethod.UNKNOWN
-        }
-
         val bankLabel = detectBankLabel(sender, text)
         val suffix = accountSuffixRegex.find(text)?.groupValues?.getOrNull(1)?.takeLast(4)
-        val accountLabel = when {
-            bankLabel.isNotBlank() && suffix != null -> "$bankLabel ••$suffix"
-            bankLabel.isNotBlank() -> bankLabel
-            suffix != null -> "Acct ••$suffix"
-            else -> ""
-        }
+        val prelimAccountType = TransactionClassifier.detectAccountType(lower, sender.uppercase(Locale.ROOT))
+        val accountLabel = buildAccountLabel(bankLabel, suffix, prelimAccountType)
 
         val ref = refRegex.find(text)?.groupValues?.getOrNull(1).orEmpty()
-        val rawMerchant = extractMerchant(text, type, bankLabel)
-        val (merchantType, channel) = inferMerchantHints(rawMerchant, lower, type)
+        val rawMerchant = extractMerchant(text, isCredit && !isDebit)
 
-        val isGatewayOrGeneric = rawMerchant.equals("Unknown Merchant", true) ||
-            rawMerchant.contains("razorpay", true) ||
-            rawMerchant.contains("payu", true) ||
-            rawMerchant.contains("cashfree", true) ||
-            rawMerchant.contains("billdesk", true)
+        val classification = TransactionClassifier.classify(
+            sender = sender,
+            body = text,
+            extractedMerchant = rawMerchant,
+            bankLabel = bankLabel,
+            accountLabel = accountLabel,
+            isCredit = isCredit,
+            isDebit = isDebit
+        )
+
+        val finalAccountLabel = buildAccountLabel(bankLabel, suffix, classification.accountType)
 
         var confidence = 0.72f
-        if (bankLabel.isNotBlank()) confidence += 0.10f
+        if (bankLabel.isNotBlank()) confidence += 0.08f
         if (ref.isNotBlank()) confidence += 0.08f
-        if (paymentMethod != PaymentMethod.UNKNOWN) confidence += 0.06f
-        if (isGatewayOrGeneric) confidence -= 0.28f
-        if (type == TransactionType.OTHER) confidence -= 0.25f
+        if (classification.accountType != AccountType.UNKNOWN) confidence += 0.05f
+        if (classification.paymentMethod != PaymentMethod.UNKNOWN) confidence += 0.04f
+        confidence += classification.confidenceDelta
         confidence = confidence.coerceIn(0.25f, 0.99f)
 
-        val reviewReason = when {
-            type == TransactionType.OTHER -> "Unclear transaction type — please verify"
-            type == TransactionType.REVERSAL -> "Reversal detected — check matching debit"
-            isGatewayOrGeneric -> "Generic or gateway payee — please assign category"
-            confidence < 0.70f -> "Low parse confidence — please review details"
-            else -> null
-        }
-
-        val snippet = if (text.length > 180) text.take(180) + "…" else text
+        val snippet = if (text.length > 200) text.take(200) + "…" else text
 
         return ParsedSmsCandidate(
             sourceItemId = sourceItemId,
             sender = sender,
             timestampMillis = timestampMillis,
             amountMinorUnits = amountMinor,
-            transactionType = type,
-            merchantDisplayName = rawMerchant,
-            merchantType = merchantType,
-            purchaseChannel = channel,
-            paymentMethod = paymentMethod,
-            accountLabel = accountLabel,
+            transactionType = classification.transactionType,
+            accountType = classification.accountType,
+            merchantDisplayName = classification.merchantDisplayName,
+            merchantType = classification.merchantType,
+            purchaseChannel = classification.purchaseChannel,
+            paymentMethod = classification.paymentMethod,
+            accountLabel = finalAccountLabel,
+            counterpartyAccount = classification.counterpartyAccount,
+            suggestedCategoryId = classification.categoryId,
+            suggestedSubcategoryId = classification.subcategoryId,
             referenceNumber = ref,
             snippet = snippet,
             confidence = confidence,
-            reviewReason = reviewReason
+            reviewReason = classification.reviewReason
         )
     }
 
+    private fun buildAccountLabel(bankLabel: String, suffix: String?, accountType: AccountType): String {
+        val typeTag = when (accountType) {
+            AccountType.CREDIT_CARD -> "Card"
+            AccountType.WALLET -> "Wallet"
+            else -> ""
+        }
+        return when {
+            bankLabel.isNotBlank() && typeTag.isNotBlank() && suffix != null -> "$bankLabel $typeTag ••$suffix"
+            bankLabel.isNotBlank() && suffix != null -> "$bankLabel ••$suffix"
+            bankLabel.isNotBlank() && typeTag.isNotBlank() -> "$bankLabel $typeTag"
+            bankLabel.isNotBlank() -> bankLabel
+            suffix != null && typeTag.isNotBlank() -> "$typeTag ••$suffix"
+            suffix != null -> "A/c ••$suffix"
+            else -> ""
+        }
+    }
+
     private fun detectBankLabel(sender: String, body: String): String {
-        val hay = "${sender.uppercase(Locale.ROOT)} ${body.uppercase(Locale.ROOT)}"
+        val senderUpper = sender.uppercase(Locale.ROOT)
         for ((token, name) in bankSenderMap) {
-            if (hay.contains(token)) return name
+            if (senderUpper.contains(token)) return name
+        }
+        val bodyUpper = body.uppercase(Locale.ROOT)
+        for ((token, name) in bankSenderMap) {
+            if (token != "CRED" && Regex("""\b${Regex.escape(token)}\b""").containsMatchIn(bodyUpper)) {
+                return name
+            }
         }
         return ""
     }
 
-    private fun extractMerchant(text: String, type: TransactionType, bankLabel: String): String {
-        if (type == TransactionType.CASH_WITHDRAWAL) {
-            return if (bankLabel.isNotBlank()) "$bankLabel ATM" else "ATM Withdrawal"
+    private fun extractMerchant(text: String, isCreditOnly: Boolean): String {
+        upiSlashMerchantRegex.find(text)?.groupValues?.getOrNull(1)?.trim()?.let { slashMerchant ->
+            if (slashMerchant.length >= 2 && !slashMerchant.all(Char::isDigit)) {
+                return slashMerchant
+            }
         }
-        val match = merchantAtRegex.find(text)?.groupValues?.getOrNull(1)
-        val cleaned = match
-            ?.replace(Regex("""\b(on|ref|avl|bal|using|via|upi|not|you|if|call)\b.*$""", RegexOption.IGNORE_CASE), "")
-            ?.replace(Regex("""[.;,:\s]+$"""), "")
-            ?.trim()
-            .orEmpty()
-        return when {
-            cleaned.length in 2..36 -> cleaned
-            bankLabel.isNotBlank() -> bankLabel
-            else -> "Unknown Merchant"
+        // For credit-only SMS prefer "from X" before "to X"
+        val orderedPatterns = if (isCreditOnly) {
+            listOf(merchantPatterns[5], merchantPatterns[1], merchantPatterns[3], merchantPatterns[4], merchantPatterns[0])
+        } else {
+            merchantPatterns
         }
-    }
-
-    private fun inferMerchantHints(
-        merchant: String,
-        lowerBody: String,
-        type: TransactionType
-    ): Pair<MerchantType, PurchaseChannel> {
-        if (type == TransactionType.CASH_WITHDRAWAL) {
-            return MerchantType.BANK to PurchaseChannel.CASH
+        for (pattern in orderedPatterns) {
+            val hit = pattern.find(text)?.groupValues?.getOrNull(1)?.trim()
+            if (!hit.isNullOrBlank() && hit.length >= 2) {
+                val lowerHit = hit.lowercase(Locale.ROOT)
+                // Skip useless captured phrases like "your a/c" or "avl bal"
+                if (lowerHit.startsWith("your a/c") || lowerHit.startsWith("your acct") ||
+                    lowerHit.startsWith("a/c ") || lowerHit.startsWith("rs.") || lowerHit.startsWith("inr ")
+                ) {
+                    continue
+                }
+                return hit
+            }
         }
-        if (type == TransactionType.TRANSFER || type == TransactionType.INCOME) {
-            return MerchantType.UNKNOWN to PurchaseChannel.NOT_APPLICABLE
-        }
-        val m = merchant.lowercase(Locale.ROOT)
-        return when {
-            m.contains("amazon") || m.contains("flipkart") || m.contains("myntra") || m.contains("meesho") ->
-                MerchantType.MARKETPLACE to PurchaseChannel.ONLINE
-            m.contains("swiggy") || m.contains("zomato") || m.contains("blinkit") || m.contains("zepto") ->
-                MerchantType.FOOD_DELIVERY to PurchaseChannel.ONLINE
-            m.contains("dmart") || m.contains("d-mart") || m.contains("reliance smart") || m.contains("more ") ->
-                MerchantType.SUPERMARKET to PurchaseChannel.OFFLINE
-            m.contains("bigbasket") ->
-                MerchantType.SUPERMARKET to PurchaseChannel.ONLINE
-            m.contains("hpcl") || m.contains("bpcl") || m.contains("indian oil") || m.contains("petrol") || m.contains("fuel") ->
-                MerchantType.FUEL_STATION to PurchaseChannel.OFFLINE
-            m.contains("uber") || m.contains("ola") || m.contains("rapido") ->
-                MerchantType.TRANSPORT_PROVIDER to PurchaseChannel.ONLINE
-            m.contains("netflix") || m.contains("spotify") || m.contains("hotstar") || m.contains("prime") ->
-                MerchantType.SUBSCRIPTION to PurchaseChannel.ONLINE
-            m.contains("airtel") || m.contains("jio") || m.contains("bescom") || m.contains("electricity") ->
-                MerchantType.UTILITY_PROVIDER to PurchaseChannel.ONLINE
-            m.contains("apollo") || m.contains("medplus") || m.contains("pharmacy") ->
-                MerchantType.PHARMACY to PurchaseChannel.OFFLINE
-            lowerBody.contains("pos ") || lowerBody.contains("swipe") ->
-                MerchantType.STORE to PurchaseChannel.OFFLINE
-            lowerBody.contains("online") || lowerBody.contains("upi") || lowerBody.contains("ecom") ->
-                MerchantType.UNKNOWN to PurchaseChannel.ONLINE
-            else -> MerchantType.UNKNOWN to PurchaseChannel.UNKNOWN
-        }
+        return ""
     }
 }

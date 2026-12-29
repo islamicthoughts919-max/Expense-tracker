@@ -45,6 +45,7 @@ import com.example.ui.components.SectionHeader
 import com.example.ui.components.SpendingCalendarHeatmap
 import com.example.ui.components.VaultCard
 import com.example.ui.components.colorForKey
+import com.example.ui.components.frostedBackdrop
 import com.example.ui.components.iconForKey
 import com.example.ui.theme.ExpenseTheme
 import com.example.ui.viewmodel.MainUiState
@@ -75,8 +76,12 @@ fun InsightsScreen(
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background),
-        contentPadding = PaddingValues(top = 8.dp, bottom = 104.dp),
+            .frostedBackdrop(
+                baseColor = MaterialTheme.colorScheme.background,
+                mintGlow = ext.backdropGlowMint,
+                iceGlow = ext.backdropGlowIce
+            ),
+        contentPadding = PaddingValues(top = 8.dp, bottom = 116.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         item {

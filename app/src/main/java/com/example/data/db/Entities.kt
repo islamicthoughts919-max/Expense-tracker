@@ -3,6 +3,7 @@ package com.example.data.db
 import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
+import com.example.data.model.AccountType
 import com.example.data.model.ChangeOrigin
 import com.example.data.model.MerchantType
 import com.example.data.model.PaymentMethod
@@ -33,7 +34,10 @@ data class TransactionEntity(
     val merchantType: String = MerchantType.UNKNOWN.name,
     val purchaseChannel: String = PurchaseChannel.UNKNOWN.name,
     val paymentMethod: String = PaymentMethod.UNKNOWN.name,
+    val accountType: String = AccountType.UNKNOWN.name,
     val accountLabel: String = "",
+    val counterpartyAccount: String = "",
+    val linkedTransferTxnId: String? = null,
     val transactionAt: Long,
     val detectedAt: Long,
     val description: String = "",

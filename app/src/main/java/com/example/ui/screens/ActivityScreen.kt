@@ -49,6 +49,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import com.example.data.model.AccountType
 import com.example.data.model.PaymentMethod
 import com.example.data.model.PurchaseChannel
 import com.example.data.model.ReviewStatus
@@ -60,6 +61,7 @@ import com.example.domain.CurrencyFormatter
 import com.example.ui.components.EmptyStatePanel
 import com.example.ui.components.TransactionRow
 import com.example.ui.components.VaultCard
+import com.example.ui.components.frostedBackdrop
 import com.example.ui.theme.ExpenseTheme
 import com.example.ui.viewmodel.MainUiState
 
@@ -87,7 +89,11 @@ fun ActivityScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
+            .frostedBackdrop(
+                baseColor = MaterialTheme.colorScheme.background,
+                mintGlow = ext.backdropGlowMint,
+                iceGlow = ext.backdropGlowIce
+            )
     ) {
         // Header
         Row(
@@ -294,6 +300,17 @@ fun ActivityScreen(
                             selected = state.filters.type == t,
                             onClick = { onUpdateFilters { it.copy(type = if (it.type == t) null else t) } },
                             label = { Text(t.label) }
+                        )
+                    }
+                }
+
+                Text("Account type", style = MaterialTheme.typography.titleSmall)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    AccountType.entries.filter { it != AccountType.UNKNOWN }.forEach { at ->
+                        FilterChip(
+                            selected = state.filters.accountType == at,
+                            onClick = { onUpdateFilters { it.copy(accountType = if (it.accountType == at) null else at) } },
+                            label = { Text(at.shortLabel) }
                         )
                     }
                 }

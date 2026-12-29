@@ -14,6 +14,7 @@ import com.example.data.db.SyncStateEntity
 import com.example.data.db.TransactionEditHistoryEntity
 import com.example.data.db.TransactionEntity
 import com.example.data.db.TransactionSourceEntity
+import com.example.data.model.AccountType
 import com.example.data.model.ChangeOrigin
 import com.example.data.model.MerchantType
 import com.example.data.model.PaymentMethod
@@ -27,6 +28,8 @@ import com.example.domain.DuplicateMatcher
 import com.example.domain.LocalBackupSnapshot
 import com.example.domain.MatchOutcome
 import com.example.domain.ParsedSmsCandidate
+import com.example.domain.SmsParser
+import com.example.domain.TransactionClassifier
 import kotlinx.coroutines.flow.Flow
 import java.util.UUID
 
@@ -95,7 +98,9 @@ class ExpenseRepository(private val db: ExpenseDatabase) {
         merchantType: MerchantType,
         channel: PurchaseChannel,
         paymentMethod: PaymentMethod,
+        accountType: AccountType = AccountType.UNKNOWN,
         accountLabel: String,
+        counterpartyAccount: String = "",
         transactionAt: Long,
         description: String,
         notes: String,
@@ -103,17 +108,28 @@ class ExpenseRepository(private val db: ExpenseDatabase) {
     ): String {
         val now = System.currentTimeMillis()
         val id = "txn_${UUID.randomUUID().toString().take(12)}"
+        val resolvedCatId = if (type.hidesSpendingCategory) null else categoryId
+        val resolvedSubId = if (type.hidesSpendingCategory) null else subcategoryId
+        val resolvedMerchant = merchantName.ifBlank {
+            when (type) {
+                TransactionType.SELF_TRANSFER -> "Self Transfer"
+                TransactionType.CARD_BILL_PAYMENT -> "Credit Card Bill Payment"
+                else -> "Manual Entry"
+            }
+        }
         val entity = TransactionEntity(
             id = id,
             amountMinorUnits = amountMinorUnits,
             transactionType = type.name,
-            categoryId = categoryId,
-            subcategoryId = subcategoryId,
-            merchantDisplayName = merchantName.ifBlank { "Manual Entry" },
+            categoryId = resolvedCatId,
+            subcategoryId = resolvedSubId,
+            merchantDisplayName = resolvedMerchant,
             merchantType = merchantType.name,
             purchaseChannel = channel.name,
             paymentMethod = paymentMethod.name,
+            accountType = accountType.name,
             accountLabel = accountLabel.trim(),
+            counterpartyAccount = counterpartyAccount.trim(),
             transactionAt = transactionAt,
             detectedAt = now,
             description = description.trim(),
@@ -164,7 +180,9 @@ class ExpenseRepository(private val db: ExpenseDatabase) {
                 Triple("merchantType", old.merchantType, updated.merchantType),
                 Triple("purchaseChannel", old.purchaseChannel, updated.purchaseChannel),
                 Triple("paymentMethod", old.paymentMethod, updated.paymentMethod),
+                Triple("accountType", old.accountType, updated.accountType),
                 Triple("accountLabel", old.accountLabel, updated.accountLabel),
+                Triple("counterpartyAccount", old.counterpartyAccount, updated.counterpartyAccount),
                 Triple("transactionAt", old.transactionAt.toString(), updated.transactionAt.toString()),
                 Triple("description", old.description, updated.description),
                 Triple("notes", old.notes, updated.notes),
@@ -274,7 +292,9 @@ class ExpenseRepository(private val db: ExpenseDatabase) {
             "merchantType" -> txn.copy(merchantType = value)
             "purchaseChannel" -> txn.copy(purchaseChannel = value)
             "paymentMethod" -> txn.copy(paymentMethod = value)
+            "accountType" -> txn.copy(accountType = value)
             "accountLabel" -> txn.copy(accountLabel = value)
+            "counterpartyAccount" -> txn.copy(counterpartyAccount = value)
             "transactionAt" -> value.toLongOrNull()?.let { txn.copy(transactionAt = it) } ?: txn
             "description" -> txn.copy(description = value)
             "notes" -> txn.copy(notes = value)
@@ -498,8 +518,17 @@ class ExpenseRepository(private val db: ExpenseDatabase) {
                 }
 
                 val resolvedMerchant = matchedRule?.canonicalMerchantName ?: c.merchantDisplayName
-                val resolvedCategory = matchedRule?.categoryId ?: guessCategoryId(c)
-                val resolvedSubcat = matchedRule?.subcategoryId
+                val isTransferLike = c.transactionType.hidesSpendingCategory
+                val resolvedCategory = when {
+                    matchedRule?.categoryId != null -> matchedRule.categoryId
+                    isTransferLike -> null
+                    else -> c.suggestedCategoryId ?: guessCategoryId(c)
+                }
+                val resolvedSubcat = when {
+                    matchedRule?.subcategoryId != null -> matchedRule.subcategoryId
+                    isTransferLike -> null
+                    else -> c.suggestedSubcategoryId
+                }
                 val resolvedMerchantType = matchedRule?.merchantType ?: c.merchantType.name
                 val resolvedChannel = matchedRule?.purchaseChannel ?: c.purchaseChannel.name
                 val resolvedPayment = matchedRule?.paymentMethod ?: c.paymentMethod.name
@@ -547,7 +576,9 @@ class ExpenseRepository(private val db: ExpenseDatabase) {
                             merchantType = resolvedMerchantType,
                             purchaseChannel = resolvedChannel,
                             paymentMethod = resolvedPayment,
+                            accountType = c.accountType.name,
                             accountLabel = c.accountLabel,
+                            counterpartyAccount = c.counterpartyAccount,
                             transactionAt = c.timestampMillis,
                             detectedAt = now,
                             description = c.snippet,
@@ -587,8 +618,177 @@ class ExpenseRepository(private val db: ExpenseDatabase) {
                     }
                 }
             }
+
+            // Second pass: detect cross-account self-transfer debit+credit pairs
+            val overridesByTxn = db.fieldOverrideDao().getAll().groupBy { it.transactionId }
+                .mapValues { (_, list) -> list.map { it.fieldName }.toSet() }
+            pairCrossAccountSelfTransfers(existingTxns, refMap, overridesByTxn, now)
         }
         return IngestResult(created, matched, ignoredDup, needsReview, skippedIgnored)
+    }
+
+    /**
+     * Re-runs the banking-grade classifier and cross-account self-transfer matcher on existing
+     * imported transactions. STRICTLY respects field_overrides so user edits are NEVER overwritten.
+     */
+    suspend fun reclassifyExistingTransactions(): Int {
+        var updatedCount = 0
+        val now = System.currentTimeMillis()
+        db.withTransaction {
+            val rules = db.merchantRuleDao().getEnabled()
+            val allTxns = db.transactionDao().getAllActive().toMutableList()
+            val allSources = db.sourceDao().getAll()
+            val sourcesByTxn = allSources.groupBy { it.transactionId }
+            val overridesByTxn = db.fieldOverrideDao().getAll().groupBy { it.transactionId }
+                .mapValues { (_, list) -> list.filter { it.isUserOverridden }.map { it.fieldName }.toSet() }
+            val refMap = allSources.groupBy { it.transactionId }
+                .mapValues { (_, list) -> list.map { it.sourceReferenceNumber }.filter { it.isNotBlank() }.toSet() }
+
+            for (i in allTxns.indices) {
+                val txn = allTxns[i]
+                if (txn.isSampleData || txn.primarySource == SourceType.MANUAL.name) continue
+                val lockedFields = overridesByTxn[txn.id].orEmpty()
+                val primarySrc = sourcesByTxn[txn.id]?.firstOrNull() ?: continue
+                val rawBody = primarySrc.sourceDescriptionSnippet.ifBlank { txn.description }
+                if (rawBody.isBlank()) continue
+
+                val parsed = SmsParser.parse(
+                    sourceItemId = primarySrc.sourceItemId,
+                    sender = primarySrc.sourceSenderOrLabel,
+                    body = rawBody,
+                    timestampMillis = txn.transactionAt
+                ) ?: continue
+
+                val matchedRule = rules.firstOrNull { rule ->
+                    (rule.sourceConstraint == null || rule.sourceConstraint == txn.primarySource) &&
+                        (parsed.merchantDisplayName.contains(rule.matchPattern, ignoreCase = true) ||
+                            rawBody.contains(rule.matchPattern, ignoreCase = true))
+                }
+
+                val newType = if ("transactionType" in lockedFields) txn.transactionType else parsed.transactionType.name
+                val newTypeEnum = runCatching { TransactionType.valueOf(newType) }.getOrDefault(TransactionType.OTHER)
+                val newAccountType = if ("accountType" in lockedFields) txn.accountType else parsed.accountType.name
+                val newAccountLabel = if ("accountLabel" in lockedFields || parsed.accountLabel.isBlank()) txn.accountLabel else parsed.accountLabel
+                val newCounterparty = if ("counterpartyAccount" in lockedFields) txn.counterpartyAccount else parsed.counterpartyAccount
+                val newPayment = if ("paymentMethod" in lockedFields) txn.paymentMethod else (matchedRule?.paymentMethod ?: parsed.paymentMethod.name)
+                val newChannel = if ("purchaseChannel" in lockedFields) txn.purchaseChannel else (matchedRule?.purchaseChannel ?: parsed.purchaseChannel.name)
+                val newMerchant = if ("merchantDisplayName" in lockedFields) txn.merchantDisplayName else (matchedRule?.canonicalMerchantName ?: parsed.merchantDisplayName)
+                val newMerchantType = if ("merchantType" in lockedFields) txn.merchantType else (matchedRule?.merchantType ?: parsed.merchantType.name)
+                val newCatId = if ("categoryId" in lockedFields) {
+                    txn.categoryId
+                } else when {
+                    matchedRule?.categoryId != null -> matchedRule.categoryId
+                    newTypeEnum.hidesSpendingCategory -> null
+                    else -> parsed.suggestedCategoryId ?: txn.categoryId
+                }
+                val newSubCatId = if ("subcategoryId" in lockedFields) {
+                    txn.subcategoryId
+                } else when {
+                    matchedRule?.subcategoryId != null -> matchedRule.subcategoryId
+                    newTypeEnum.hidesSpendingCategory -> null
+                    else -> parsed.suggestedSubcategoryId
+                }
+
+                val updated = txn.copy(
+                    transactionType = newType,
+                    accountType = newAccountType,
+                    accountLabel = newAccountLabel,
+                    counterpartyAccount = newCounterparty,
+                    paymentMethod = newPayment,
+                    purchaseChannel = newChannel,
+                    merchantDisplayName = newMerchant,
+                    merchantType = newMerchantType,
+                    categoryId = newCatId,
+                    subcategoryId = newSubCatId,
+                    updatedAt = now
+                )
+                if (updated.copy(updatedAt = txn.updatedAt) != txn) {
+                    db.transactionDao().upsert(updated)
+                    allTxns[i] = updated
+                    updatedCount++
+                }
+            }
+
+            updatedCount += pairCrossAccountSelfTransfers(allTxns, refMap, overridesByTxn, now)
+        }
+        return updatedCount
+    }
+
+    private suspend fun pairCrossAccountSelfTransfers(
+        txns: MutableList<TransactionEntity>,
+        refMap: Map<String, Set<String>>,
+        overridesByTxn: Map<String, Set<String>>,
+        now: Long
+    ): Int {
+        var paired = 0
+        val alreadyLinked = txns.filter { it.linkedTransferTxnId != null }.map { it.id }.toMutableSet()
+        for (i in txns.indices) {
+            val a = txns[i]
+            if (a.id in alreadyLinked || a.isDeleted) continue
+            val aType = runCatching { TransactionType.valueOf(a.transactionType) }.getOrNull() ?: continue
+            val aIsDebit = aType in setOf(TransactionType.EXPENSE, TransactionType.TRANSFER, TransactionType.SELF_TRANSFER, TransactionType.CARD_BILL_PAYMENT)
+            if (!aIsDebit) continue
+
+            val matchIdx = txns.indexOfFirst { b ->
+                b.id != a.id &&
+                    b.id !in alreadyLinked &&
+                    TransactionClassifier.isSelfTransferPair(
+                        debitTxn = a,
+                        creditTxn = b,
+                        debitRefs = refMap[a.id].orEmpty(),
+                        creditRefs = refMap[b.id].orEmpty()
+                    )
+            }
+            if (matchIdx < 0) continue
+
+            val b = txns[matchIdx]
+            val aLocked = overridesByTxn[a.id].orEmpty()
+            val bLocked = overridesByTxn[b.id].orEmpty()
+            if ("transactionType" in aLocked || "transactionType" in bLocked) continue
+
+            val isCardPayment = a.accountType == AccountType.CREDIT_CARD.name || b.accountType == AccountType.CREDIT_CARD.name
+            val targetType = if (isCardPayment) TransactionType.CARD_BILL_PAYMENT else TransactionType.SELF_TRANSFER
+            val pairTitle = if (isCardPayment) {
+                "Card Bill Payment • ${a.accountLabel} → ${b.accountLabel}"
+            } else {
+                "Self Transfer • ${a.accountLabel} → ${b.accountLabel}"
+            }
+
+            val updatedA = a.copy(
+                transactionType = targetType.name,
+                categoryId = if ("categoryId" in aLocked) a.categoryId else null,
+                subcategoryId = if ("subcategoryId" in aLocked) a.subcategoryId else null,
+                merchantDisplayName = if ("merchantDisplayName" in aLocked) a.merchantDisplayName else pairTitle,
+                merchantType = MerchantType.BANK.name,
+                purchaseChannel = PurchaseChannel.NOT_APPLICABLE.name,
+                counterpartyAccount = b.accountLabel,
+                linkedTransferTxnId = b.id,
+                reviewStatus = ReviewStatus.CONFIRMED.name,
+                reviewReason = null,
+                updatedAt = now
+            )
+            val updatedB = b.copy(
+                transactionType = targetType.name,
+                categoryId = if ("categoryId" in bLocked) b.categoryId else null,
+                subcategoryId = if ("subcategoryId" in bLocked) b.subcategoryId else null,
+                merchantDisplayName = if ("merchantDisplayName" in bLocked) b.merchantDisplayName else pairTitle,
+                merchantType = MerchantType.BANK.name,
+                purchaseChannel = PurchaseChannel.NOT_APPLICABLE.name,
+                counterpartyAccount = a.accountLabel,
+                linkedTransferTxnId = a.id,
+                reviewStatus = ReviewStatus.CONFIRMED.name,
+                reviewReason = null,
+                updatedAt = now
+            )
+            db.transactionDao().upsert(updatedA)
+            db.transactionDao().upsert(updatedB)
+            txns[i] = updatedA
+            txns[matchIdx] = updatedB
+            alreadyLinked.add(a.id)
+            alreadyLinked.add(b.id)
+            paired += 2
+        }
+        return paired
     }
 
     suspend fun importCsvRows(rows: List<CsvPreviewRow>): IngestResult {
@@ -681,10 +881,10 @@ class ExpenseRepository(private val db: ExpenseDatabase) {
         return IngestResult(created = created, matched = matched, duplicatesIgnored = skipped)
     }
 
-    private fun guessCategoryId(c: ParsedSmsCandidate): String = when (c.transactionType) {
+    private fun guessCategoryId(c: ParsedSmsCandidate): String? = when (c.transactionType) {
         TransactionType.INCOME -> "cat_income"
-        TransactionType.FEE -> "cat_financial"
-        TransactionType.TRANSFER, TransactionType.CASH_WITHDRAWAL -> "cat_financial"
+        TransactionType.FEE, TransactionType.INVESTMENT -> "cat_financial"
+        TransactionType.SELF_TRANSFER, TransactionType.CARD_BILL_PAYMENT, TransactionType.TRANSFER, TransactionType.CASH_WITHDRAWAL -> null
         else -> when (c.merchantType) {
             MerchantType.SUPERMARKET -> "cat_groceries"
             MerchantType.RESTAURANT, MerchantType.FOOD_DELIVERY -> "cat_food"
@@ -693,6 +893,7 @@ class ExpenseRepository(private val db: ExpenseDatabase) {
             MerchantType.UTILITY_PROVIDER -> "cat_bills"
             MerchantType.PHARMACY -> "cat_health"
             MerchantType.SUBSCRIPTION -> "cat_entertainment"
+            MerchantType.EDUCATION -> "cat_education"
             else -> "cat_misc"
         }
     }
