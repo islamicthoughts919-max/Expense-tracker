@@ -104,7 +104,8 @@ fun AccountDetailScreen(
             .frostedBackdrop(
                 baseColor = MaterialTheme.colorScheme.background,
                 mintGlow = ext.backdropGlowMint,
-                iceGlow = ext.backdropGlowIce
+                iceGlow = ext.backdropGlowIce,
+                violetGlow = ext.backdropGlowViolet
             ),
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 96.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)

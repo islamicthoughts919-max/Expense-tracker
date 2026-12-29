@@ -44,34 +44,73 @@ import androidx.compose.ui.unit.dp
 import com.example.ui.theme.ExpenseTheme
 
 /**
- * Soft frosted-glass ambient backdrop with subtle mint and cool ice radial washes
- * so translucent glass cards visibly float with depth.
+ * Multi-layer frosted-glass ambient backdrop with vivid mint, ice-blue, and soft violet radial orbs
+ * so translucent 3D glass panels visibly refract light and depth.
  */
 fun Modifier.frostedBackdrop(
     baseColor: Color,
     mintGlow: Color,
-    iceGlow: Color
+    iceGlow: Color,
+    violetGlow: Color = iceGlow
 ): Modifier = this
-    .background(baseColor)
+    .background(
+        Brush.verticalGradient(
+            colors = listOf(
+                baseColor,
+                Color.LerpCompat(baseColor, iceGlow, 0.16f),
+                Color.LerpCompat(baseColor, mintGlow, 0.14f),
+                baseColor
+            )
+        )
+    )
     .drawBehind {
+        // Top-left mint aurora orb
         drawCircle(
             brush = Brush.radialGradient(
-                colors = listOf(mintGlow.copy(alpha = 0.85f), Color.Transparent),
-                center = Offset(size.width * 0.16f, size.height * 0.09f),
+                colors = listOf(mintGlow.copy(alpha = 0.72f), Color.Transparent),
+                center = Offset(size.width * 0.14f, size.height * 0.08f),
                 radius = size.width * 0.85f
             )
         )
+        // Upper-right cool ice orb
         drawCircle(
             brush = Brush.radialGradient(
-                colors = listOf(iceGlow.copy(alpha = 0.80f), Color.Transparent),
-                center = Offset(size.width * 0.90f, size.height * 0.22f),
+                colors = listOf(iceGlow.copy(alpha = 0.70f), Color.Transparent),
+                center = Offset(size.width * 0.90f, size.height * 0.24f),
+                radius = size.width * 0.82f
+            )
+        )
+        // Mid-left soft violet prism orb for visible refraction behind scrolled cards
+        drawCircle(
+            brush = Brush.radialGradient(
+                colors = listOf(violetGlow.copy(alpha = 0.56f), Color.Transparent),
+                center = Offset(size.width * 0.18f, size.height * 0.56f),
                 radius = size.width * 0.78f
+            )
+        )
+        // Bottom-right mint glow anchoring the floating glass nav bar
+        drawCircle(
+            brush = Brush.radialGradient(
+                colors = listOf(mintGlow.copy(alpha = 0.62f), Color.Transparent),
+                center = Offset(size.width * 0.84f, size.height * 0.86f),
+                radius = size.width * 0.80f
             )
         )
     }
 
+private fun Color.Companion.LerpCompat(start: Color, stop: Color, fraction: Float): Color {
+    val t = fraction.coerceIn(0f, 1f)
+    return Color(
+        red = start.red + (stop.red - start.red) * t,
+        green = start.green + (stop.green - start.green) * t,
+        blue = start.blue + (stop.blue - start.blue) * t,
+        alpha = start.alpha + (stop.alpha - start.alpha) * t
+    )
+}
+
 /**
- * Frosted glass card with translucent white fill, crisp specular rim highlight, and soft shadow.
+ * True 3D frosted glass panel: translucent inner glass gradient sheen, crisp specular
+ * top-left bevel highlight, recessed bottom-right edge, and deep navy-tinted elevation shadow.
  */
 @Composable
 fun VaultCard(
@@ -84,23 +123,79 @@ fun VaultCard(
 ) {
     val ext = ExpenseTheme.extended
     val shape = RoundedCornerShape(cornerRadius)
-    val rimBrush = Brush.verticalGradient(
-        colors = listOf(
-            ext.cardTopHighlight,
-            ext.cardBorder.copy(alpha = if (ext.isDark) 0.5f else 0.75f)
-        )
+
+    val sheenBrush = Brush.linearGradient(
+        colors = if (ext.isDark) {
+            listOf(
+                Color.White.copy(alpha = 0.14f),
+                backgroundColor,
+                backgroundColor.copy(alpha = (backgroundColor.alpha * 0.90f).coerceIn(0.42f, 0.95f))
+            )
+        } else {
+            listOf(
+                Color.LerpCompat(backgroundColor, Color.White, 0.45f),
+                backgroundColor,
+                Color.LerpCompat(backgroundColor, ext.backdropGlowIce, 0.22f)
+            )
+        },
+        start = Offset.Zero,
+        end = Offset(700f, 900f)
     )
+
+    val bevelRimBrush = Brush.linearGradient(
+        colors = if (ext.isDark) {
+            listOf(
+                Color.White.copy(alpha = 0.46f),
+                ext.cardBorder.copy(alpha = 0.24f),
+                Color.Black.copy(alpha = 0.35f)
+            )
+        } else {
+            listOf(
+                Color.White.copy(alpha = 0.98f),
+                Color.White.copy(alpha = 0.65f),
+                ext.cardBorder.copy(alpha = 0.46f)
+            )
+        },
+        start = Offset.Zero,
+        end = Offset(600f, 600f)
+    )
+
+    val shadowTint = if (ext.isDark) Color.Black else Color(0xFF0E2F4A)
 
     val cardModifier = modifier
         .shadow(
-            elevation = if (ext.isDark) 14.dp else 10.dp,
+            elevation = if (ext.isDark) 18.dp else 14.dp,
             shape = shape,
-            ambientColor = Color.Black.copy(alpha = if (ext.isDark) 0.35f else 0.06f),
-            spotColor = Color.Black.copy(alpha = if (ext.isDark) 0.45f else 0.07f)
+            ambientColor = shadowTint.copy(alpha = if (ext.isDark) 0.55f else 0.16f),
+            spotColor = shadowTint.copy(alpha = if (ext.isDark) 0.62f else 0.20f)
         )
         .clip(shape)
-        .background(backgroundColor)
-        .border(BorderStroke(1.dp, rimBrush), shape)
+        .background(sheenBrush)
+        .drawBehind {
+            // Subtle inner glass reflection lip along the top face for a tangible 3D panel edge
+            drawRect(
+                brush = Brush.verticalGradient(
+                    colors = listOf(
+                        Color.White.copy(alpha = if (ext.isDark) 0.16f else 0.58f),
+                        Color.Transparent
+                    ),
+                    startY = 0f,
+                    endY = size.height * 0.22f
+                )
+            )
+            // Soft bottom bevel shade anchoring the panel thickness
+            drawRect(
+                brush = Brush.verticalGradient(
+                    colors = listOf(
+                        Color.Transparent,
+                        (if (ext.isDark) Color.Black else Color(0xFF335B7A)).copy(alpha = if (ext.isDark) 0.22f else 0.06f)
+                    ),
+                    startY = size.height * 0.78f,
+                    endY = size.height
+                )
+            )
+        }
+        .border(BorderStroke(if (ext.isDark) 1.dp else 1.35.dp, bevelRimBrush), shape)
         .let { if (onClick != null) it.clickable(onClick = onClick) else it }
 
     Column(
@@ -110,7 +205,7 @@ fun VaultCard(
 }
 
 /**
- * Circular frosted glass icon button (48.dp touch target) matching top-bar bell & filter buttons.
+ * Circular 3D frosted glass icon button (48.dp touch target) matching top-bar bell & filter buttons.
  */
 @Composable
 fun FrostedCircleButton(
@@ -122,20 +217,33 @@ fun FrostedCircleButton(
     tint: Color = MaterialTheme.colorScheme.onSurface
 ) {
     val ext = ExpenseTheme.extended
+    val shadowTint = if (ext.isDark) Color.Black else Color(0xFF0E2F4A)
     Box(
         modifier = modifier
             .size(48.dp)
             .shadow(
-                elevation = if (ext.isDark) 8.dp else 8.dp,
+                elevation = if (ext.isDark) 14.dp else 12.dp,
                 shape = CircleShape,
-                ambientColor = Color.Black.copy(alpha = if (ext.isDark) 0.35f else 0.07f),
-                spotColor = Color.Black.copy(alpha = if (ext.isDark) 0.40f else 0.08f)
+                ambientColor = shadowTint.copy(alpha = if (ext.isDark) 0.52f else 0.14f),
+                spotColor = shadowTint.copy(alpha = if (ext.isDark) 0.58f else 0.18f)
             )
             .clip(CircleShape)
-            .background(ext.glassSurfaceStrong)
+            .background(
+                Brush.linearGradient(
+                    listOf(
+                        ext.glassSurfaceStrong,
+                        ext.glassSurface
+                    )
+                )
+            )
             .border(
-                1.dp,
-                Brush.verticalGradient(listOf(ext.cardTopHighlight, ext.cardBorder.copy(alpha = 0.7f))),
+                1.25.dp,
+                Brush.linearGradient(
+                    listOf(
+                        Color.White.copy(alpha = if (ext.isDark) 0.45f else 0.96f),
+                        ext.cardBorder.copy(alpha = if (ext.isDark) 0.22f else 0.42f)
+                    )
+                ),
                 CircleShape
             )
             .clickable(onClick = onClick),
@@ -162,7 +270,7 @@ fun FrostedCircleButton(
 }
 
 /**
- * Centered pill frosted glass Search input matching reference screenshot.
+ * Centered pill 3D frosted glass Search input.
  */
 @Composable
 fun FrostedSearchPill(
@@ -173,20 +281,30 @@ fun FrostedSearchPill(
 ) {
     val ext = ExpenseTheme.extended
     val shape = RoundedCornerShape(50)
+    val shadowTint = if (ext.isDark) Color.Black else Color(0xFF0E2F4A)
     Row(
         modifier = modifier
             .height(48.dp)
             .shadow(
-                elevation = if (ext.isDark) 8.dp else 8.dp,
+                elevation = if (ext.isDark) 12.dp else 11.dp,
                 shape = shape,
-                ambientColor = Color.Black.copy(alpha = if (ext.isDark) 0.32f else 0.05f),
-                spotColor = Color.Black.copy(alpha = if (ext.isDark) 0.36f else 0.06f)
+                ambientColor = shadowTint.copy(alpha = if (ext.isDark) 0.48f else 0.13f),
+                spotColor = shadowTint.copy(alpha = if (ext.isDark) 0.54f else 0.17f)
             )
             .clip(shape)
-            .background(ext.glassSurfaceStrong)
+            .background(
+                Brush.verticalGradient(
+                    listOf(ext.glassSurfaceStrong, ext.glassSurface)
+                )
+            )
             .border(
-                1.dp,
-                Brush.verticalGradient(listOf(ext.cardTopHighlight, ext.cardBorder.copy(alpha = 0.7f))),
+                1.25.dp,
+                Brush.linearGradient(
+                    listOf(
+                        Color.White.copy(alpha = if (ext.isDark) 0.44f else 0.96f),
+                        ext.cardBorder.copy(alpha = if (ext.isDark) 0.22f else 0.42f)
+                    )
+                ),
                 shape
             )
             .padding(horizontal = 14.dp),
@@ -219,7 +337,7 @@ fun FrostedSearchPill(
         if (value.isNotEmpty()) {
             IconButton(
                 onClick = { onValueChange("") },
-                modifier = Modifier.size(32.dp)
+                modifier = Modifier.size(48.dp)
             ) {
                 Icon(
                     imageVector = Icons.Rounded.Close,
@@ -233,7 +351,7 @@ fun FrostedSearchPill(
 }
 
 /**
- * Deep atmospheric layered Hero Card used for primary transaction detail hero banner.
+ * Deep atmospheric layered 3D Hero Card used for primary transaction detail hero banner.
  */
 @Composable
 fun HeroVaultCard(
@@ -245,22 +363,42 @@ fun HeroVaultCard(
     val bgBrush = Brush.linearGradient(
         colors = listOf(ext.heroStart, ext.heroEnd)
     )
-    val rimBrush = Brush.verticalGradient(
-        colors = listOf(Color.White.copy(alpha = 0.34f), Color.White.copy(alpha = 0.06f))
+    val rimBrush = Brush.linearGradient(
+        colors = listOf(
+            Color.White.copy(alpha = 0.48f),
+            Color.White.copy(alpha = 0.14f),
+            Color.Black.copy(alpha = 0.25f)
+        )
     )
 
     Box(
         modifier = modifier
             .fillMaxWidth()
             .shadow(
-                elevation = 16.dp,
+                elevation = 22.dp,
                 shape = shape,
-                ambientColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.24f),
-                spotColor = Color.Black.copy(alpha = 0.32f)
+                ambientColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.30f),
+                spotColor = Color.Black.copy(alpha = 0.40f)
             )
             .clip(shape)
             .background(bgBrush)
-            .border(1.dp, rimBrush, shape)
+            .drawBehind {
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(ext.income.copy(alpha = 0.30f), Color.Transparent),
+                        center = Offset(size.width * 0.85f, size.height * 0.10f),
+                        radius = size.width * 0.72f
+                    )
+                )
+                drawRect(
+                    brush = Brush.verticalGradient(
+                        colors = listOf(Color.White.copy(alpha = 0.18f), Color.Transparent),
+                        startY = 0f,
+                        endY = size.height * 0.35f
+                    )
+                )
+            }
+            .border(1.25.dp, rimBrush, shape)
     ) {
         Column(
             modifier = Modifier
@@ -306,7 +444,8 @@ fun SectionHeader(
             Surface(
                 onClick = onActionClick,
                 shape = RoundedCornerShape(50),
-                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.85f)
+                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.90f),
+                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.6f))
             ) {
                 Text(
                     text = actionLabel,
@@ -327,8 +466,8 @@ fun StatusPill(
     onClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
-    val bg = color.copy(alpha = 0.14f)
-    val border = color.copy(alpha = 0.32f)
+    val bg = color.copy(alpha = 0.16f)
+    val border = color.copy(alpha = 0.36f)
     Surface(
         onClick = { onClick?.invoke() },
         enabled = onClick != null,
@@ -417,7 +556,8 @@ fun EmptyStatePanel(
                 Surface(
                     onClick = onAction,
                     shape = RoundedCornerShape(50),
-                    color = MaterialTheme.colorScheme.primary
+                    color = MaterialTheme.colorScheme.primary,
+                    shadowElevation = 6.dp
                 ) {
                     Text(
                         text = actionLabel,

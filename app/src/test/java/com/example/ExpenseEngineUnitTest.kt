@@ -483,4 +483,125 @@ class ExpenseEngineUnitTest {
         val result = AnalyticsEngine.analyze(txns, emptyList(), emptyList(), range)
         assertTrue(result.recurringCandidates.any { it.kind == BillKind.EMI && it.merchantName.contains("Bajaj") })
     }
+
+    @Test
+    fun smsParserCategorizesInsuranceAndEveryUtilitySeparately() {
+        val now = 1_700_000_000_000L
+        val lic = SmsParser.parse("ins1", "VK-LICIND", "Rs.12,500.00 debited from A/c XX4821 towards LIC Policy Premium.", now)
+        assertEquals("cat_insurance", lic?.suggestedCategoryId)
+        assertEquals("sub_life_ins", lic?.suggestedSubcategoryId)
+
+        val starHealth = SmsParser.parse("ins2", "VK-HDFCBK", "Rs.8,400.00 debited from A/c XX4821 to STAR HEALTH INSURANCE via UPI.", now)
+        assertEquals("cat_insurance", starHealth?.suggestedCategoryId)
+        assertEquals("sub_health_ins", starHealth?.suggestedSubcategoryId)
+
+        val acko = SmsParser.parse("ins3", "VK-HDFCBK", "Rs.3,200.00 spent on HDFC Card XX4821 at ACKO MOTOR INSURANCE.", now)
+        assertEquals("cat_insurance", acko?.suggestedCategoryId)
+        assertEquals("sub_vehicle_ins", acko?.suggestedSubcategoryId)
+
+        val water = SmsParser.parse("ut1", "VK-HDFCBK", "Rs.650.00 debited from A/c XX4821 towards HMWSSB water bill.", now)
+        assertEquals("cat_bills", water?.suggestedCategoryId)
+        assertEquals("sub_water", water?.suggestedSubcategoryId)
+
+        val gas = SmsParser.parse("ut2", "VK-HDFCBK", "Rs.920.00 paid from A/c XX4821 to INDANE LPG GAS via UPI.", now)
+        assertEquals("cat_bills", gas?.suggestedCategoryId)
+        assertEquals("sub_gas", gas?.suggestedSubcategoryId)
+
+        val broadband = SmsParser.parse("ut3", "VK-HDFCBK", "Rs.1,180.00 debited from A/c XX4821 to ACT FIBERNET broadband.", now)
+        assertEquals("cat_bills", broadband?.suggestedCategoryId)
+        assertEquals("sub_internet", broadband?.suggestedSubcategoryId)
+
+        val mobile = SmsParser.parse("ut4", "VK-HDFCBK", "Rs.299.00 debited from A/c XX4821 for JIO prepaid recharge.", now)
+        assertEquals("cat_bills", mobile?.suggestedCategoryId)
+        assertEquals("sub_mobile", mobile?.suggestedSubcategoryId)
+
+        val dth = SmsParser.parse("ut5", "VK-HDFCBK", "Rs.420.00 debited from A/c XX4821 to TATA PLAY DTH.", now)
+        assertEquals("cat_bills", dth?.suggestedCategoryId)
+        assertEquals("sub_dth", dth?.suggestedSubcategoryId)
+
+        val municipal = SmsParser.parse("ut6", "VK-HDFCBK", "Rs.3,800.00 paid from A/c XX4821 to GHMC property tax.", now)
+        assertEquals("cat_bills", municipal?.suggestedCategoryId)
+        assertEquals("sub_municipal", municipal?.suggestedSubcategoryId)
+
+        val fastag = SmsParser.parse("ut7", "VK-HDFCBK", "Rs.500.00 debited from A/c XX4821 for FASTag recharge.", now)
+        assertEquals(TransactionType.EXPENSE, fastag?.transactionType)
+        assertEquals("cat_bills", fastag?.suggestedCategoryId)
+        assertEquals("sub_fastag", fastag?.suggestedSubcategoryId)
+    }
+
+    @Test
+    fun smsParserDisambiguatesDebitCreditAndIgnoresBalanceAmount() {
+        val now = 1_700_000_000_000L
+        // Balance appears before transaction amount — must grab Rs 450, NOT Avl Bal Rs 92,000
+        val balFirst = SmsParser.parse(
+            "dc1", "VK-SBIINB",
+            "Avl Bal Rs.92,000.00. Your A/c XX1234 has been debited by Rs.450.00 UPI/DR/987654/SWIGGY.",
+            now
+        )
+        assertNotNull(balFirst)
+        assertEquals(450_00L, balFirst!!.amountMinorUnits)
+        assertEquals(TransactionType.EXPENSE, balFirst.transactionType)
+
+        // Spend + cashback mention in same SMS -> primary action is DEBIT spend
+        val spendWithCashback = SmsParser.parse(
+            "dc2", "VK-HDFCBK",
+            "Spent Rs.500.00 on HDFC Card XX4821 at SWIGGY. Get Rs.25 cashback credited next cycle.",
+            now
+        )
+        assertNotNull(spendWithCashback)
+        assertEquals(500_00L, spendWithCashback!!.amountMinorUnits)
+        assertEquals(TransactionType.EXPENSE, spendWithCashback.transactionType)
+
+        // NEFT Cr rail marker -> INCOME/CREDIT
+        val neftCr = SmsParser.parse(
+            "dc3", "VK-ICICIB",
+            "NEFT Cr INR 15,000.00 into A/c XX3344 from JOHN DOE Ref NEFT123456.",
+            now
+        )
+        assertNotNull(neftCr)
+        assertEquals(TransactionType.INCOME, neftCr!!.transactionType)
+        assertEquals(15000_00L, neftCr.amountMinorUnits)
+    }
+
+    @Test
+    fun crossAccountSelfTransferHandlesFormattingDifferencesAndBatchDelay() {
+        val now = 1_700_000_000_000L
+        val debit = TransactionEntity(
+            id = "d_fmt",
+            amountMinorUnits = 25000_00L,
+            transactionType = TransactionType.TRANSFER.name,
+            accountType = AccountType.SAVINGS_ACCOUNT.name,
+            accountLabel = "HDFC ••4821",
+            transactionAt = now,
+            detectedAt = now
+        )
+        val sameFormattedDifferently = debit.copy(
+            id = "c_same_fmt",
+            transactionType = TransactionType.INCOME.name,
+            accountLabel = "HDFC Bank A/c ••4821",
+            transactionAt = now + 60_000L
+        )
+        val distinctDelayedSixHours = debit.copy(
+            id = "c_delay",
+            transactionType = TransactionType.INCOME.name,
+            accountLabel = "ICICI ••3344",
+            transactionAt = now + 6L * 3_600_000L
+        )
+        val distinctThreeDaysSharedUtr = debit.copy(
+            id = "c_utr",
+            transactionType = TransactionType.INCOME.name,
+            accountLabel = "SBI ••7788",
+            transactionAt = now + 72L * 3_600_000L
+        )
+        val salarySameAmount = distinctDelayedSixHours.copy(
+            id = "c_sal",
+            subcategoryId = "sub_salary",
+            merchantDisplayName = "Salary Credit"
+        )
+
+        assertFalse(TransactionClassifier.isSelfTransferPair(debit, sameFormattedDifferently, emptySet(), emptySet()))
+        assertTrue(TransactionClassifier.isSelfTransferPair(debit, distinctDelayedSixHours, emptySet(), emptySet()))
+        assertTrue(TransactionClassifier.isSelfTransferPair(debit, distinctThreeDaysSharedUtr, setOf("UTR99887766"), setOf("utr99887766")))
+        assertFalse(TransactionClassifier.isSelfTransferPair(debit, salarySameAmount, emptySet(), emptySet()))
+    }
 }

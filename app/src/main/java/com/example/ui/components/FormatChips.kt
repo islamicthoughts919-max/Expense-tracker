@@ -16,6 +16,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccountBalance
 import androidx.compose.material.icons.rounded.BakeryDining
 import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.CalendarMonth
+import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.Category
 import androidx.compose.material.icons.rounded.Chair
 import androidx.compose.material.icons.rounded.Checkroom
@@ -25,27 +27,37 @@ import androidx.compose.material.icons.rounded.Diamond
 import androidx.compose.material.icons.rounded.DirectionsCar
 import androidx.compose.material.icons.rounded.Eco
 import androidx.compose.material.icons.rounded.Flight
+import androidx.compose.material.icons.rounded.Gavel
 import androidx.compose.material.icons.rounded.Groups
+import androidx.compose.material.icons.rounded.HealthAndSafety
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.LocalCafe
+import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.LocalGasStation
 import androidx.compose.material.icons.rounded.LocalHospital
 import androidx.compose.material.icons.rounded.LocalTaxi
+import androidx.compose.material.icons.rounded.LocationCity
 import androidx.compose.material.icons.rounded.Medication
 import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.Payments
 import androidx.compose.material.icons.rounded.ReceiptLong
+import androidx.compose.material.icons.rounded.RequestQuote
 import androidx.compose.material.icons.rounded.Restaurant
 import androidx.compose.material.icons.rounded.Savings
 import androidx.compose.material.icons.rounded.School
 import androidx.compose.material.icons.rounded.Science
 import androidx.compose.material.icons.rounded.SetMeal
+import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.ShoppingBag
 import androidx.compose.material.icons.rounded.ShoppingBasket
+import androidx.compose.material.icons.rounded.Smartphone
 import androidx.compose.material.icons.rounded.Spa
 import androidx.compose.material.icons.rounded.Store
 import androidx.compose.material.icons.rounded.Subscriptions
+import androidx.compose.material.icons.rounded.Toll
 import androidx.compose.material.icons.rounded.TrendingUp
+import androidx.compose.material.icons.rounded.Tv
+import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material.icons.rounded.WaterDrop
 import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material3.MaterialTheme
@@ -111,6 +123,18 @@ fun iconForKey(key: String?): ImageVector = when (key) {
     "bakery_dining" -> Icons.Rounded.BakeryDining
     "set_meal" -> Icons.Rounded.SetMeal
     "water_drop" -> Icons.Rounded.WaterDrop
+    "shield" -> Icons.Rounded.Shield
+    "health_and_safety" -> Icons.Rounded.HealthAndSafety
+    "verified_user" -> Icons.Rounded.VerifiedUser
+    "local_fire_department" -> Icons.Rounded.LocalFireDepartment
+    "smartphone" -> Icons.Rounded.Smartphone
+    "tv" -> Icons.Rounded.Tv
+    "location_city" -> Icons.Rounded.LocationCity
+    "toll" -> Icons.Rounded.Toll
+    "call" -> Icons.Rounded.Call
+    "request_quote" -> Icons.Rounded.RequestQuote
+    "gavel" -> Icons.Rounded.Gavel
+    "calendar_month" -> Icons.Rounded.CalendarMonth
     else -> Icons.Rounded.Category
 }
 
@@ -136,9 +160,11 @@ val AvailableColorKeys = listOf(
 
 val AvailableIconKeys = listOf(
     "restaurant", "shopping_basket", "shopping_bag", "directions_car", "local_gas_station",
-    "receipt_long", "bolt", "wifi", "home", "local_hospital", "school", "movie",
-    "subscriptions", "flight", "spa", "groups", "account_balance", "diamond", "savings",
-    "set_meal", "bakery_dining", "science", "water_drop", "devices", "checkroom", "category"
+    "receipt_long", "bolt", "water_drop", "local_fire_department", "smartphone", "wifi", "tv",
+    "location_city", "toll", "call", "shield", "health_and_safety", "verified_user",
+    "home", "local_hospital", "school", "movie", "subscriptions", "flight", "spa", "groups",
+    "account_balance", "calendar_month", "request_quote", "gavel", "diamond", "savings",
+    "set_meal", "bakery_dining", "science", "devices", "checkroom", "category"
 )
 
 @Composable

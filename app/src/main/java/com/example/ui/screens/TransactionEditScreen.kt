@@ -18,7 +18,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CalendarMonth
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material3.Button
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
@@ -48,6 +50,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.layout.size
 import com.example.data.model.AccountType
 import com.example.data.model.MerchantType
 import com.example.data.model.PaymentMethod
@@ -57,8 +60,12 @@ import com.example.data.db.TransactionEntity
 import com.example.domain.CurrencyFormatter
 import com.example.domain.SimilarMatch
 import com.example.domain.SimilarTransactionMatcher
+import com.example.ui.components.CategoryDialogMode
+import com.example.ui.components.CategoryQuickEditDialog
 import com.example.ui.components.SimilarTransactionsDialog
 import com.example.ui.components.VaultCard
+import com.example.ui.components.frostedBackdrop
+import com.example.ui.theme.ExpenseTheme
 import com.example.ui.viewmodel.ExpenseViewModel
 import com.example.ui.viewmodel.MainUiState
 
@@ -94,6 +101,8 @@ fun TransactionEditScreen(
     var createRule by remember { mutableStateOf(false) }
     var amountError by remember { mutableStateOf<String?>(null) }
     var showDatePicker by remember { mutableStateOf(false) }
+    var editCategoriesMode by remember { mutableStateOf(false) }
+    var categoryDialogMode by remember { mutableStateOf<CategoryDialogMode?>(null) }
     var pendingBulkSave by remember { mutableStateOf<Pair<TransactionEntity, List<SimilarMatch>>?>(null) }
 
     LaunchedEffect(existing?.id) {
@@ -142,7 +151,12 @@ fun TransactionEditScreen(
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
-                .background(MaterialTheme.colorScheme.background)
+                .frostedBackdrop(
+                    baseColor = MaterialTheme.colorScheme.background,
+                    mintGlow = ExpenseTheme.extended.backdropGlowMint,
+                    iceGlow = ExpenseTheme.extended.backdropGlowIce,
+                    violetGlow = ExpenseTheme.extended.backdropGlowViolet
+                )
                 .padding(padding),
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
@@ -206,21 +220,56 @@ fun TransactionEditScreen(
             if (!type.hidesSpendingCategory) {
                 item {
                     VaultCard {
-                        Text("Category", style = MaterialTheme.typography.titleSmall)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("Category", style = MaterialTheme.typography.titleSmall)
+                            TextButton(
+                                onClick = { editCategoriesMode = !editCategoriesMode },
+                                modifier = Modifier.testTag("edit_screen_toggle_cat_edit")
+                            ) {
+                                Icon(Icons.Rounded.Edit, null, modifier = Modifier.size(15.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text(if (editCategoriesMode) "Done" else "Edit")
+                            }
+                        }
+                        if (editCategoriesMode) {
+                            Text(
+                                "Tap any category or subcategory to rename or customize it.",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
                         Spacer(Modifier.height(6.dp))
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             topCategories.forEach { cat ->
                                 FilterChip(
                                     selected = categoryId == cat.id,
                                     onClick = {
-                                        categoryId = cat.id
-                                        subcategoryId = null
+                                        if (editCategoriesMode) {
+                                            categoryDialogMode = CategoryDialogMode.Edit(cat)
+                                        } else {
+                                            categoryId = cat.id
+                                            subcategoryId = null
+                                        }
                                     },
-                                    label = { Text(cat.name) }
+                                    label = { Text(cat.name) },
+                                    leadingIcon = if (editCategoriesMode) {
+                                        { Icon(Icons.Rounded.Edit, null, modifier = Modifier.size(14.dp)) }
+                                    } else null
                                 )
                             }
+                            FilterChip(
+                                selected = false,
+                                onClick = { categoryDialogMode = CategoryDialogMode.Create(parentId = null) },
+                                label = { Text("New") },
+                                leadingIcon = { Icon(Icons.Rounded.Add, null, modifier = Modifier.size(16.dp)) },
+                                modifier = Modifier.testTag("edit_new_category_chip")
+                            )
                         }
-                        if (subCategories.isNotEmpty()) {
+                        if (categoryId != null) {
                             Spacer(Modifier.height(10.dp))
                             Text("Subcategory (optional)", style = MaterialTheme.typography.titleSmall)
                             Spacer(Modifier.height(6.dp))
@@ -228,10 +277,26 @@ fun TransactionEditScreen(
                                 subCategories.forEach { sub ->
                                     FilterChip(
                                         selected = subcategoryId == sub.id,
-                                        onClick = { subcategoryId = if (subcategoryId == sub.id) null else sub.id },
-                                        label = { Text(sub.name) }
+                                        onClick = {
+                                            if (editCategoriesMode) {
+                                                categoryDialogMode = CategoryDialogMode.Edit(sub)
+                                            } else {
+                                                subcategoryId = if (subcategoryId == sub.id) null else sub.id
+                                            }
+                                        },
+                                        label = { Text(sub.name) },
+                                        leadingIcon = if (editCategoriesMode) {
+                                            { Icon(Icons.Rounded.Edit, null, modifier = Modifier.size(14.dp)) }
+                                        } else null
                                     )
                                 }
+                                FilterChip(
+                                    selected = false,
+                                    onClick = { categoryDialogMode = CategoryDialogMode.Create(parentId = categoryId) },
+                                    label = { Text("Add sub") },
+                                    leadingIcon = { Icon(Icons.Rounded.Add, null, modifier = Modifier.size(15.dp)) },
+                                    modifier = Modifier.testTag("edit_new_subcategory_chip")
+                                )
                             }
                         }
                     }
@@ -500,6 +565,26 @@ fun TransactionEditScreen(
                 viewModel.updateTransaction(updated, createRule) { onSaved(updated.id) }
             },
             onDismiss = { pendingBulkSave = null }
+        )
+    }
+
+    categoryDialogMode?.let { mode ->
+        CategoryQuickEditDialog(
+            mode = mode,
+            nextSortOrder = state.categories.size + 1,
+            onSave = { saved ->
+                viewModel.saveCategory(saved)
+                if (saved.parentCategoryId == null) {
+                    categoryId = saved.id
+                    subcategoryId = null
+                } else {
+                    categoryId = saved.parentCategoryId
+                    subcategoryId = saved.id
+                }
+                editCategoriesMode = false
+                categoryDialogMode = null
+            },
+            onDismiss = { categoryDialogMode = null }
         )
     }
 }

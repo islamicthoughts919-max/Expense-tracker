@@ -161,7 +161,8 @@ fun SettingsScreen(
             .frostedBackdrop(
                 baseColor = MaterialTheme.colorScheme.background,
                 mintGlow = ext.backdropGlowMint,
-                iceGlow = ext.backdropGlowIce
+                iceGlow = ext.backdropGlowIce,
+                violetGlow = ext.backdropGlowViolet
             ),
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 116.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)

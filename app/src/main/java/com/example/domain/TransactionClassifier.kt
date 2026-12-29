@@ -48,7 +48,7 @@ object TransactionClassifier {
         RegexOption.IGNORE_CASE
     )
     private val addMoneyWalletRegex = Regex(
-        """\b(add(?:ed)?\s+money|wallet\s+(?:load|top[\s-]?up|recharge)|loaded\s+(?:to|into)\s+(?:paytm|amazon\s+pay|phonepe|mobikwik|fastag|wallet)|fastag\s+recharge)\b""",
+        """\b(add(?:ed)?\s+money|wallet\s+(?:load|top[\s-]?up|recharge)|loaded\s+(?:to|into)\s+(?:paytm|amazon\s+pay|phonepe|mobikwik|wallet))\b""",
         RegexOption.IGNORE_CASE
     )
     private val cardBillPaymentRegex = Regex(
@@ -183,6 +183,24 @@ object TransactionClassifier {
             "Kirana & Provisions", "cat_groceries", "sub_kirana", MerchantType.STORE, PurchaseChannel.OFFLINE
         ),
 
+        // --- Insurance (Health, Life/Term, Motor/Vehicle, Home & General — BEFORE Hospital/Health!) ---
+        MerchantRuleHint(
+            listOf("star health", "care health", "niva bupa", "max bupa", "aditya birla health", "manipalcigna", "health insurance", "mediclaim", "medical insurance", "health policy", "health prem"),
+            "Health Insurance", "cat_insurance", "sub_health_ins", MerchantType.UTILITY_PROVIDER, PurchaseChannel.ONLINE
+        ),
+        MerchantRuleHint(
+            listOf("lic of india", "lic premium", "licindia", "lic", "hdfc life", "icici pru", "icici prudential", "sbi life", "max life", "tata aia", "bajaj allianz life", "kotak life", "pnb metlife", "canara hsbc", "term plan", "term insurance", "life insurance", "endowment", "ulip"),
+            "Life Insurance", "cat_insurance", "sub_life_ins", MerchantType.UTILITY_PROVIDER, PurchaseChannel.ONLINE
+        ),
+        MerchantRuleHint(
+            listOf("acko", "go digit", "digit insurance", "motor insurance", "car insurance", "bike insurance", "vehicle insurance", "two wheeler ins", "third party ins"),
+            "Vehicle Insurance", "cat_insurance", "sub_vehicle_ins", MerchantType.UTILITY_PROVIDER, PurchaseChannel.ONLINE
+        ),
+        MerchantRuleHint(
+            listOf("policybazaar", "policy bazaar", "bajaj allianz", "hdfc ergo", "icici lombard", "tata aig", "new india assurance", "united india ins", "oriental ins", "national insurance", "sbi general", "reliance general", "cholamandalam", "chola ms", "iffco tokio", "insurance", "policy renewal", "ins prem", "premium"),
+            "Insurance", "cat_insurance", "sub_home_ins", MerchantType.UTILITY_PROVIDER, PurchaseChannel.ONLINE
+        ),
+
         // --- Pharma, Hospitals, Clinics & Diagnostics (Hyderabad & India) ---
         MerchantRuleHint(
             listOf("medplus"), "MedPlus", "cat_health", "sub_pharmacy", MerchantType.PHARMACY, PurchaseChannel.OFFLINE
@@ -236,7 +254,7 @@ object TransactionClassifier {
         MerchantRuleHint(listOf("uber"), "Uber", "cat_transport", "sub_cab", MerchantType.TRANSPORT_PROVIDER, PurchaseChannel.ONLINE),
         MerchantRuleHint(listOf("ola cabs", "ani tech", "olacabs", "ola"), "Ola", "cat_transport", "sub_cab", MerchantType.TRANSPORT_PROVIDER, PurchaseChannel.ONLINE),
         MerchantRuleHint(
-            listOf("rapido", "namma yatri", "blusmart", "hmrl", "hyderabad metro", "metro rail", "metro", "mmts", "tsrtc", "tgsrtc", "rtc", "bus", "auto", "cab", "taxi", "fastag", "nhai", "toll", "orr", "parking"),
+            listOf("rapido", "namma yatri", "blusmart", "hmrl", "hyderabad metro", "metro rail", "metro", "mmts", "tsrtc", "tgsrtc", "rtc", "bus", "auto", "cab", "taxi", "parking"),
             "Transport", "cat_transport", "sub_cab", MerchantType.TRANSPORT_PROVIDER, PurchaseChannel.OFFLINE
         ),
         MerchantRuleHint(
@@ -249,16 +267,66 @@ object TransactionClassifier {
         MerchantRuleHint(listOf("indigo", "interglobe", "air india", "vistara", "akasa", "spicejet", "flight", "airline"), "Airlines", "cat_travel", null, MerchantType.TRANSPORT_PROVIDER, PurchaseChannel.ONLINE),
         MerchantRuleHint(listOf("makemytrip", "mmt", "goibibo", "cleartrip", "ixigo", "easemytrip", "redbus", "abhibus", "airbnb", "booking.com", "oyo", "treebo", "fabhotel", "resort", "lodge"), "Travel Booking", "cat_travel", null, MerchantType.MARKETPLACE, PurchaseChannel.ONLINE),
 
-        // --- Bills & Utilities (Telangana / Hyderabad & India) ---
-        MerchantRuleHint(listOf("airtel", "bharti airtel"), "Airtel", "cat_bills", "sub_internet", MerchantType.UTILITY_PROVIDER, PurchaseChannel.ONLINE),
-        MerchantRuleHint(listOf("jio", "reliance jio", "jiofiber"), "Jio", "cat_bills", "sub_internet", MerchantType.UTILITY_PROVIDER, PurchaseChannel.ONLINE),
+        // --- Loans, EMIs & Government Taxes ---
         MerchantRuleHint(
-            listOf("vodafone", "vi", "act fibernet", "hathway", "bsnl", "excitel", "broadband", "fibernet", "fiber", "wifi", "recharge", "postpaid", "prepaid", "tata play", "dish tv", "sun direct", "dth"),
-            "Telecom & Broadband", "cat_bills", "sub_internet", MerchantType.UTILITY_PROVIDER, PurchaseChannel.ONLINE
+            listOf("home loan", "housing loan", "lic hfl", "hdfc ltd", "pnb housing", "bajaj housing", "sbi home loan", "can fin"),
+            "Home Loan EMI", "cat_financial", "sub_home_loan", MerchantType.BANK, PurchaseChannel.ONLINE
         ),
         MerchantRuleHint(
-            listOf("tsspdcl", "tgspdcl", "tsnpdcl", "tgnpdcl", "bescom", "tata power", "adani electricity", "mahavitaran", "msedcl", "bses", "cesc", "tneb", "uppcl", "electricity", "power bill", "hmwssb", "water board", "water bill", "ghmc", "property tax", "municipal", "bhagyanagar gas", "bgl", "indane", "bharatgas", "bharat gas", "hp gas", "lpg", "cylinder", "mahanagar gas", "igl"),
-            "Utility Bill", "cat_bills", "sub_electricity", MerchantType.UTILITY_PROVIDER, PurchaseChannel.ONLINE
+            listOf("car loan", "auto loan", "vehicle loan", "bike loan", "two wheeler loan"),
+            "Vehicle Loan EMI", "cat_financial", "sub_vehicle_loan", MerchantType.BANK, PurchaseChannel.ONLINE
+        ),
+        MerchantRuleHint(
+            listOf("personal loan", "pl emi", "instant loan emi"),
+            "Personal Loan EMI", "cat_financial", "sub_personal_loan", MerchantType.BANK, PurchaseChannel.ONLINE
+        ),
+        MerchantRuleHint(
+            listOf("bajaj finserv", "bajaj finance", "bfl emi", "tvs credit", "hdb financial", "lazypay", "simpl", "kreditbee", "navi loan", "fibe", "loan emi", "emi debit", "equated monthly", "emi", "instalment", "installment"),
+            "EMI / Installment", "cat_financial", "sub_emi", MerchantType.BANK, PurchaseChannel.ONLINE
+        ),
+        MerchantRuleHint(
+            listOf("income tax", "nsdl tax", "tin nsdl", "cbdt", "gst payment", "advance tax", "self assessment", "e-challan", "challan", "rto fee", "passport fee", "epfo"),
+            "Tax / Govt Payment", "cat_financial", "sub_taxes", MerchantType.UTILITY_PROVIDER, PurchaseChannel.ONLINE
+        ),
+
+        // --- Bills & Utilities (Each utility mapped to its OWN clear subcategory!) ---
+        MerchantRuleHint(
+            listOf("tsspdcl", "tgspdcl", "tsnpdcl", "tgnpdcl", "bescom", "tata power", "adani electricity", "mahavitaran", "msedcl", "bses", "cesc", "tneb", "uppcl", "apspdcl", "apepdcl", "electricity", "electric bill", "power bill", "current bill"),
+            "Electricity Bill", "cat_bills", "sub_electricity", MerchantType.UTILITY_PROVIDER, PurchaseChannel.ONLINE
+        ),
+        MerchantRuleHint(
+            listOf("hmwssb", "bwssb", "jal board", "delhi jal", "water board", "water bill", "water tax", "sewerage", "water supply", "metro water"),
+            "Water Bill", "cat_bills", "sub_water", MerchantType.UTILITY_PROVIDER, PurchaseChannel.ONLINE
+        ),
+        MerchantRuleHint(
+            listOf("bhagyanagar gas", "bgl", "indane", "bharatgas", "bharat gas", "hp gas", "hpgas", "mahanagar gas", "igl", "adani gas", "gujarat gas", "gail gas", "piped gas", "png bill", "lpg", "cylinder", "gas bill", "gas agency"),
+            "Gas & LPG", "cat_bills", "sub_gas", MerchantType.UTILITY_PROVIDER, PurchaseChannel.ONLINE
+        ),
+        MerchantRuleHint(
+            listOf("act fibernet", "jiofiber", "jio fiber", "airtel xstream", "xstream fiber", "hathway", "excitel", "you broadband", "spectra", "broadband", "fibernet", "fiber", "wifi", "wi-fi", "internet bill"),
+            "Broadband & WiFi", "cat_bills", "sub_internet", MerchantType.UTILITY_PROVIDER, PurchaseChannel.ONLINE
+        ),
+        MerchantRuleHint(
+            listOf("tata play", "tataplay", "tata sky", "tatasky", "dish tv", "dishtv", "airtel dth", "sun direct", "d2h", "videocon d2h", "cable tv", "cable bill", "dth"),
+            "DTH & Cable TV", "cat_bills", "sub_dth", MerchantType.UTILITY_PROVIDER, PurchaseChannel.ONLINE
+        ),
+        MerchantRuleHint(
+            listOf("ghmc", "bbmp", "bmc", "hmc", "pcc", "cdma", "municipal", "municipality", "property tax", "house tax", "trade license", "sanitation"),
+            "Municipal / Property Tax", "cat_bills", "sub_municipal", MerchantType.UTILITY_PROVIDER, PurchaseChannel.ONLINE
+        ),
+        MerchantRuleHint(
+            listOf("fastag", "nhai", "toll plaza", "toll", "orr toll", "highway toll"),
+            "FASTag & Toll", "cat_bills", "sub_fastag", MerchantType.UTILITY_PROVIDER, PurchaseChannel.ONLINE
+        ),
+        MerchantRuleHint(
+            listOf("landline", "mtnl", "bsnl landline", "fixed line"),
+            "Landline Bill", "cat_bills", "sub_landline", MerchantType.UTILITY_PROVIDER, PurchaseChannel.ONLINE
+        ),
+        MerchantRuleHint(listOf("airtel", "bharti airtel"), "Airtel", "cat_bills", "sub_mobile", MerchantType.UTILITY_PROVIDER, PurchaseChannel.ONLINE),
+        MerchantRuleHint(listOf("jio", "reliance jio"), "Jio", "cat_bills", "sub_mobile", MerchantType.UTILITY_PROVIDER, PurchaseChannel.ONLINE),
+        MerchantRuleHint(
+            listOf("vodafone", "vi", "bsnl", "recharge", "prepaid", "postpaid", "mobile bill", "talktime", "data pack"),
+            "Mobile Recharge", "cat_bills", "sub_mobile", MerchantType.UTILITY_PROVIDER, PurchaseChannel.ONLINE
         ),
 
         // --- Subscriptions & Entertainment ---
@@ -585,9 +653,13 @@ object TransactionClassifier {
                 "Supermarket", "Kirana & Provisions", "Pharmacy", "Labs & Diagnostics",
                 "Hospital & Health", "Bakery & Chai", "Dining & Food", "Clothing & Retail",
                 "Electronics Store", "Home & Living", "Transport", "Fuel & Vehicle",
-                "Airlines", "Travel Booking", "Telecom & Broadband", "Utility Bill",
-                "Subscription", "Movies & Events", "Personal Care", "Housing / Rent",
-                "Education", "Family & Charity"
+                "Airlines", "Travel Booking", "Mobile Recharge", "Broadband & WiFi",
+                "Electricity Bill", "Water Bill", "Gas & LPG", "DTH & Cable TV",
+                "Municipal / Property Tax", "FASTag & Toll", "Landline Bill",
+                "Health Insurance", "Life Insurance", "Vehicle Insurance", "Insurance",
+                "Home Loan EMI", "Vehicle Loan EMI", "Personal Loan EMI", "EMI / Installment",
+                "Tax / Govt Payment", "Subscription", "Movies & Events", "Personal Care",
+                "Housing / Rent", "Education", "Family & Charity"
             )
             val display = if (cleanExtracted.length in 3..32 && (bankLabel.isBlank() || !cleanExtracted.contains(bankLabel, ignoreCase = true))) {
                 if (catalogHit.canonicalName in genericLabels) cleanExtracted else catalogHit.canonicalName
@@ -703,7 +775,14 @@ object TransactionClassifier {
 
     /**
      * Checks whether two transactions are opposite legs (debit & credit) of the SAME self-transfer
-     * between two distinct user accounts.
+     * or credit-card bill payment between two distinct user accounts.
+     *
+     * Fixes real-world Indian SMS mismatches:
+     *  - Normalizes account identity via [AccountSummaryEngine.canonicalKey] so
+     *    "HDFC ••4821" and "HDFC Bank A/c ••4821" are recognized as the SAME account (not paired),
+     *    while "HDFC ••4821" and "ICICI ••3344" are recognized as DISTINCT accounts (paired!).
+     *  - Allows ±24 hours for NEFT/IMPS batch delays & delayed SMS arrival (or ±7 days if UTR/Ref matches).
+     *  - Never pairs identical accounts (prevents misclassifying merchant refunds as self-transfers).
      */
     fun isSelfTransferPair(
         debitTxn: com.example.data.db.TransactionEntity,
@@ -719,23 +798,58 @@ object TransactionClassifier {
         val debitType = runCatching { TransactionType.valueOf(debitTxn.transactionType) }.getOrNull() ?: return false
         val creditType = runCatching { TransactionType.valueOf(creditTxn.transactionType) }.getOrNull() ?: return false
 
-        val validDebitLeg = debitType in setOf(TransactionType.EXPENSE, TransactionType.TRANSFER, TransactionType.SELF_TRANSFER, TransactionType.CARD_BILL_PAYMENT)
-        val validCreditLeg = creditType in setOf(TransactionType.INCOME, TransactionType.TRANSFER, TransactionType.SELF_TRANSFER, TransactionType.CARD_BILL_PAYMENT)
+        val validDebitLeg = debitType in setOf(
+            TransactionType.EXPENSE,
+            TransactionType.TRANSFER,
+            TransactionType.SELF_TRANSFER,
+            TransactionType.CARD_BILL_PAYMENT
+        )
+        val validCreditLeg = creditType in setOf(
+            TransactionType.INCOME,
+            TransactionType.TRANSFER,
+            TransactionType.SELF_TRANSFER,
+            TransactionType.CARD_BILL_PAYMENT
+        )
         if (!validDebitLeg || !validCreditLeg) return false
 
-        // Must be from two DIFFERENT accounts (otherwise same-account reversal/refund!)
-        val accA = debitTxn.accountLabel.trim().lowercase(Locale.ROOT)
-        val accB = creditTxn.accountLabel.trim().lowercase(Locale.ROOT)
-        if (accA.isBlank() || accB.isBlank() || accA == accB) return false
+        // Reject pairing two already-known same-direction items
+        if (debitType == TransactionType.EXPENSE && creditType == TransactionType.EXPENSE) return false
+        if (debitType == TransactionType.INCOME && creditType == TransactionType.INCOME) return false
 
-        // Matching UTR/Ref across opposite legs is near-certain proof
+        // Normalize account identity so formatting differences don't break matching
+        val keyA = AccountSummaryEngine.canonicalKey(debitTxn)
+        val keyB = AccountSummaryEngine.canonicalKey(creditTxn)
+        val isUnspecifiedA = keyA.startsWith("unspecified_")
+        val isUnspecifiedB = keyB.startsWith("unspecified_")
+
+        // Same canonical account = reversal/refund, NOT a self-transfer between two accounts
+        if (keyA == keyB) return false
+
+        // Check shared UTR / Ref number first (near-certain proof within ±7 days)
         val sharedRef = debitRefs.isNotEmpty() && creditRefs.isNotEmpty() &&
-            debitRefs.any { r -> r.length >= 6 && r in creditRefs }
-        if (sharedRef) return true
-
-        // Otherwise require tight time window (±2 hours)
+            debitRefs.any { r -> r.length >= 6 && creditRefs.any { cr -> cr.equals(r, ignoreCase = true) } }
         val timeDiffMs = kotlin.math.abs(debitTxn.transactionAt - creditTxn.transactionAt)
-        return timeDiffMs <= 2L * 3_600_000L
+        if (sharedRef) {
+            return timeDiffMs <= 7L * 86_400_000L
+        }
+
+        // Without a shared reference, require both legs to identify their accounts
+        if (isUnspecifiedA || isUnspecifiedB) return false
+
+        // Avoid pairing if both share the exact same last-4 digits AND neither is a distinct bank
+        val last4A = Regex("""(\d{3,4})$""").find(debitTxn.accountLabel.trim())?.groupValues?.getOrNull(1)
+        val last4B = Regex("""(\d{3,4})$""").find(creditTxn.accountLabel.trim())?.groupValues?.getOrNull(1)
+        if (last4A != null && last4A == last4B && debitTxn.accountType == creditTxn.accountType) {
+            return false
+        }
+
+        // Also disallow matching a salary credit with a random expense of the exact same amount
+        val creditLooksLikeSalary = creditTxn.subcategoryId == "sub_salary" ||
+            creditTxn.merchantDisplayName.contains("salary", ignoreCase = true)
+        if (creditLooksLikeSalary) return false
+
+        // Real-world NEFT/IMPS/SMS delays routinely span hours or cross midnight: allow ±24 hours
+        return timeDiffMs <= 24L * 3_600_000L
     }
 
     private fun matchCatalog(haystack: String): MerchantRuleHint? {

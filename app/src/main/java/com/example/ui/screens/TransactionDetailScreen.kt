@@ -17,6 +17,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.CallSplit
+import androidx.compose.material.icons.rounded.Category
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.History
@@ -36,6 +37,9 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -50,9 +54,15 @@ import com.example.data.model.PurchaseChannel
 import com.example.data.model.SourceType
 import com.example.data.model.TransactionType
 import com.example.domain.CurrencyFormatter
+import com.example.domain.SimilarMatch
+import com.example.domain.SimilarTransactionMatcher
 import com.example.ui.components.HeroVaultCard
+import com.example.ui.components.QuickCategorizeSheet
+import com.example.ui.components.QuickCategoryChoice
+import com.example.ui.components.SimilarTransactionsDialog
 import com.example.ui.components.StatusPill
 import com.example.ui.components.VaultCard
+import com.example.ui.components.frostedBackdrop
 import com.example.ui.theme.ExpenseTheme
 import com.example.ui.viewmodel.ExpenseViewModel
 import com.example.ui.viewmodel.MainUiState
@@ -76,6 +86,8 @@ fun TransactionDetailScreen(
     val splits by viewModel.observeSplits(txnId).collectAsStateWithLifecycle(initialValue = emptyList())
 
     val catMap = state.categories.associateBy { it.id }
+    var showQuickCategorize by remember { mutableStateOf(false) }
+    var pendingBulk by remember { mutableStateOf<Pair<QuickCategoryChoice, List<SimilarMatch>>?>(null) }
 
     Scaffold(
         topBar = {
@@ -128,7 +140,12 @@ fun TransactionDetailScreen(
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
-                .background(MaterialTheme.colorScheme.background)
+                .frostedBackdrop(
+                    baseColor = MaterialTheme.colorScheme.background,
+                    mintGlow = ext.backdropGlowMint,
+                    iceGlow = ext.backdropGlowIce,
+                    violetGlow = ext.backdropGlowViolet
+                )
                 .padding(padding),
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
@@ -177,25 +194,34 @@ fun TransactionDetailScreen(
             item {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Button(
+                        onClick = { showQuickCategorize = true },
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.weight(1.2f).testTag("detail_categorize_button")
+                    ) {
+                        Icon(Icons.Rounded.Category, null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(5.dp))
+                        Text("Categorize", maxLines = 1)
+                    }
+                    OutlinedButton(
                         onClick = onEdit,
                         shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier.weight(0.9f)
                     ) {
-                        Icon(Icons.Rounded.Edit, null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("Edit")
+                        Icon(Icons.Rounded.Edit, null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Edit", maxLines = 1)
                     }
                     OutlinedButton(
                         onClick = onSplit,
                         shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier.weight(1f).testTag("detail_split_button")
+                        modifier = Modifier.weight(0.9f).testTag("detail_split_button")
                     ) {
-                        Icon(Icons.Rounded.CallSplit, null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text(if (splits.isEmpty()) "Split" else "Split (${splits.size})")
+                        Icon(Icons.Rounded.CallSplit, null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text(if (splits.isEmpty()) "Split" else "Split (${splits.size})", maxLines = 1)
                     }
                 }
             }
@@ -397,6 +423,82 @@ fun TransactionDetailScreen(
                 }
             }
         }
+    }
+
+    val currentForSheet = txn
+    if (showQuickCategorize && currentForSheet != null) {
+        QuickCategorizeSheet(
+            transaction = currentForSheet,
+            categories = state.categories,
+            onApply = { choice ->
+                showQuickCategorize = false
+                val similar = SimilarTransactionMatcher.findSimilar(
+                    target = currentForSheet,
+                    allTransactions = state.transactions,
+                    newType = choice.type.name,
+                    newCategoryId = choice.categoryId,
+                    newSubcategoryId = choice.subcategoryId
+                )
+                if (similar.isNotEmpty()) {
+                    pendingBulk = choice to similar
+                } else {
+                    viewModel.applyCategoryToTransactions(
+                        transactionIds = listOf(currentForSheet.id),
+                        type = choice.type,
+                        categoryId = choice.categoryId,
+                        subcategoryId = choice.subcategoryId,
+                        saveRule = choice.rememberRule,
+                        rulePattern = choice.rulePattern,
+                        canonicalMerchantName = currentForSheet.merchantDisplayName
+                    )
+                }
+            },
+            onOpenFullEdit = {
+                showQuickCategorize = false
+                onEdit()
+            },
+            onDismiss = { showQuickCategorize = false },
+            onSaveCategory = viewModel::saveCategory
+        )
+    }
+
+    pendingBulk?.let { (choice, similar) ->
+        val current = currentForSheet ?: return@let
+        val label = if (choice.type.hidesSpendingCategory) {
+            choice.type.label
+        } else {
+            catMap[choice.categoryId]?.name ?: choice.type.label
+        }
+        SimilarTransactionsDialog(
+            targetLabel = label,
+            similarMatches = similar,
+            categories = state.categories,
+            onApplyAll = {
+                pendingBulk = null
+                viewModel.applyCategoryToTransactions(
+                    transactionIds = listOf(current.id) + similar.map { it.transaction.id },
+                    type = choice.type,
+                    categoryId = choice.categoryId,
+                    subcategoryId = choice.subcategoryId,
+                    saveRule = true,
+                    rulePattern = choice.rulePattern,
+                    canonicalMerchantName = current.merchantDisplayName
+                )
+            },
+            onOnlyThisOne = {
+                pendingBulk = null
+                viewModel.applyCategoryToTransactions(
+                    transactionIds = listOf(current.id),
+                    type = choice.type,
+                    categoryId = choice.categoryId,
+                    subcategoryId = choice.subcategoryId,
+                    saveRule = choice.rememberRule,
+                    rulePattern = choice.rulePattern,
+                    canonicalMerchantName = current.merchantDisplayName
+                )
+            },
+            onDismiss = { pendingBulk = null }
+        )
     }
 }
 

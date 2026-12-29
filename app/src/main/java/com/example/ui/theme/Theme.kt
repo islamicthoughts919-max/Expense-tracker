@@ -34,6 +34,7 @@ data class ExtendedColors(
     val glassSurfaceStrong: Color,
     val backdropGlowMint: Color,
     val backdropGlowIce: Color,
+    val backdropGlowViolet: Color,
     val heroStart: Color,
     val heroEnd: Color,
     val textTertiary: Color
@@ -58,8 +59,9 @@ private val DarkExtended = ExtendedColors(
     glassSurfaceStrong = ObsidianSurfaceElevated,
     backdropGlowMint = ObsidianGlowMint,
     backdropGlowIce = ObsidianGlowIce,
-    heroStart = Color(0xFF102835),
-    heroEnd = Color(0xFF0A2E25),
+    backdropGlowViolet = ObsidianGlowViolet,
+    heroStart = Color(0xFF0E2F42),
+    heroEnd = Color(0xFF094436),
     textTertiary = ObsidianTextTertiary
 )
 
@@ -82,8 +84,9 @@ private val LightExtended = ExtendedColors(
     glassSurfaceStrong = FrostSurfaceElevated,
     backdropGlowMint = FrostGlowMint,
     backdropGlowIce = FrostGlowIce,
-    heroStart = Color(0xFF0E2A33),
-    heroEnd = Color(0xFF0A493A),
+    backdropGlowViolet = FrostGlowViolet,
+    heroStart = Color(0xFF0B2D3D),
+    heroEnd = Color(0xFF075442),
     textTertiary = FrostTextTertiary
 )
 
@@ -114,7 +117,7 @@ private val DarkColorScheme = darkColorScheme(
     surfaceContainerHigh = ObsidianSurfaceHigh,
     surfaceContainerHighest = Color(0xFF27384B),
     outline = ObsidianBorder,
-    outlineVariant = Color(0x1EFFFFFF),
+    outlineVariant = Color(0x28FFFFFF),
     error = CoralExpenseDark,
     onError = Color(0xFF2F0810),
     errorContainer = CoralContainerDark,
@@ -136,7 +139,7 @@ private val LightColorScheme = lightColorScheme(
     onTertiaryContainer = Color(0xFF1E3A8A),
     background = FrostBg,
     onBackground = FrostTextPrimary,
-    surface = Color.White,
+    surface = Color(0xE8F7FBFE),
     onSurface = FrostTextPrimary,
     surfaceVariant = FrostSurfaceHigh,
     onSurfaceVariant = FrostTextSecondary,
@@ -144,9 +147,9 @@ private val LightColorScheme = lightColorScheme(
     surfaceContainerLow = FrostSurfaceElevated,
     surfaceContainer = FrostSurface,
     surfaceContainerHigh = FrostSurfaceHigh,
-    surfaceContainerHighest = Color(0xFFDFE6EA),
-    outline = FrostBorder,
-    outlineVariant = Color(0xFFE6ECEF),
+    surfaceContainerHighest = Color(0xFFD2E1EB),
+    outline = FrostBorder.copy(alpha = 0.55f),
+    outlineVariant = Color(0x669EB4C8),
     error = CoralExpenseLight,
     onError = Color.White,
     errorContainer = CoralContainerLight,

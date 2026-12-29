@@ -37,6 +37,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.data.db.CategoryEntity
 import com.example.data.db.TransactionEntity
 import com.example.data.model.ReviewStatus
 import com.example.data.model.TransactionType
@@ -49,6 +50,7 @@ import com.example.ui.components.QuickCategoryChoice
 import com.example.ui.components.SimilarTransactionsDialog
 import com.example.ui.components.StatusPill
 import com.example.ui.components.VaultCard
+import com.example.ui.components.frostedBackdrop
 import com.example.ui.theme.ExpenseTheme
 import com.example.ui.viewmodel.MainUiState
 
@@ -69,7 +71,8 @@ fun ReviewInboxScreen(
         saveRule: Boolean,
         rulePattern: String,
         canonicalMerchant: String?
-    ) -> Unit
+    ) -> Unit,
+    onSaveCategory: (CategoryEntity) -> Unit = {}
 ) {
     val ext = ExpenseTheme.extended
     val items = state.transactions.filter {
@@ -95,7 +98,12 @@ fun ReviewInboxScreen(
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
-                .background(MaterialTheme.colorScheme.background)
+                .frostedBackdrop(
+                    baseColor = MaterialTheme.colorScheme.background,
+                    mintGlow = ext.backdropGlowMint,
+                    iceGlow = ext.backdropGlowIce,
+                    violetGlow = ext.backdropGlowViolet
+                )
                 .padding(padding),
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -249,7 +257,8 @@ fun ReviewInboxScreen(
                 }
             },
             onOpenFullEdit = { onEdit(target.id) },
-            onDismiss = { quickTarget = null }
+            onDismiss = { quickTarget = null },
+            onSaveCategory = onSaveCategory
         )
     }
 

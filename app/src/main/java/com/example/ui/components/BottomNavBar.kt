@@ -90,19 +90,29 @@ fun ExpenseBottomNavBar(
                 .fillMaxWidth()
                 .height(66.dp)
                 .shadow(
-                    elevation = if (ext.isDark) 20.dp else 18.dp,
+                    elevation = if (ext.isDark) 24.dp else 20.dp,
                     shape = shape,
-                    ambientColor = Color.Black.copy(alpha = if (ext.isDark) 0.45f else 0.12f),
-                    spotColor = Color.Black.copy(alpha = if (ext.isDark) 0.50f else 0.14f)
+                    ambientColor = (if (ext.isDark) Color.Black else Color(0xFF0E2F4A)).copy(alpha = if (ext.isDark) 0.58f else 0.18f),
+                    spotColor = (if (ext.isDark) Color.Black else Color(0xFF0E2F4A)).copy(alpha = if (ext.isDark) 0.64f else 0.22f)
                 )
                 .clip(shape)
                 .background(
-                    if (ext.isDark) Color(0xE0131F2B) else Color(0xECFFFFFF)
+                    Brush.verticalGradient(
+                        if (ext.isDark) {
+                            listOf(Color(0xC2182C42), Color(0xA8112030))
+                        } else {
+                            listOf(Color(0xD6FFFFFF), Color(0xAEFFFFFF))
+                        }
+                    )
                 )
                 .border(
-                    width = 1.dp,
-                    brush = Brush.verticalGradient(
-                        listOf(ext.cardTopHighlight, ext.cardBorder.copy(alpha = 0.7f))
+                    width = 1.3.dp,
+                    brush = Brush.linearGradient(
+                        if (ext.isDark) {
+                            listOf(Color.White.copy(alpha = 0.45f), ext.cardBorder.copy(alpha = 0.20f))
+                        } else {
+                            listOf(Color.White.copy(alpha = 0.98f), ext.cardBorder.copy(alpha = 0.46f))
+                        }
                     ),
                     shape = shape
                 )

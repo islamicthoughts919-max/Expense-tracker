@@ -12,7 +12,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FloatingActionButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -21,6 +21,7 @@ import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -292,7 +293,8 @@ fun ExpenseLensRoot(
                                 rulePattern = pattern,
                                 canonicalMerchantName = canonical
                             )
-                        }
+                        },
+                        onSaveCategory = viewModel::saveCategory
                     )
                 }
 
@@ -405,25 +407,34 @@ fun ExpenseLensRoot(
             }
 
             if (currentRoute == TopTab.HOME.route || currentRoute == TopTab.ACTIVITY.route) {
-                FloatingActionButton(
+                ExtendedFloatingActionButton(
                     onClick = { navController.navigate(Routes.ADD_TXN) },
+                    icon = {
+                        Icon(
+                            Icons.Rounded.Add,
+                            contentDescription = "Add expense",
+                            modifier = Modifier.size(22.dp)
+                        )
+                    },
+                    text = {
+                        Text(
+                            "Add expense",
+                            style = MaterialTheme.typography.labelLarge
+                        )
+                    },
                     containerColor = MaterialTheme.colorScheme.primary,
                     contentColor = MaterialTheme.colorScheme.onPrimary,
-                    shape = CircleShape,
-                    elevation = FloatingActionButtonDefaults.elevation(defaultElevation = 10.dp),
+                    shape = RoundedCornerShape(28.dp),
+                    elevation = FloatingActionButtonDefaults.elevation(
+                        defaultElevation = 14.dp,
+                        pressedElevation = 18.dp
+                    ),
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
                         .windowInsetsPadding(WindowInsets.navigationBars)
-                        .padding(end = 20.dp, bottom = 88.dp)
-                        .size(58.dp)
+                        .padding(end = 18.dp, bottom = 88.dp)
                         .testTag("fab_add_transaction")
-                ) {
-                    Icon(
-                        Icons.Rounded.Add,
-                        contentDescription = "Add transaction",
-                        modifier = Modifier.size(28.dp)
-                    )
-                }
+                )
             }
         }
     }

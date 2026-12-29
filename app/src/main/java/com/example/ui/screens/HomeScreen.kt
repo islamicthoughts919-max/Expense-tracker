@@ -145,7 +145,8 @@ fun HomeScreen(
             .frostedBackdrop(
                 baseColor = MaterialTheme.colorScheme.background,
                 mintGlow = ext.backdropGlowMint,
-                iceGlow = ext.backdropGlowIce
+                iceGlow = ext.backdropGlowIce,
+                violetGlow = ext.backdropGlowViolet
             ),
         contentPadding = PaddingValues(top = 8.dp, bottom = 116.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)

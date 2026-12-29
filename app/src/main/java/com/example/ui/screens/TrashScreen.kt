@@ -30,6 +30,7 @@ import com.example.domain.CurrencyFormatter
 import com.example.ui.components.EmptyStatePanel
 import com.example.ui.components.SectionHeader
 import com.example.ui.components.VaultCard
+import com.example.ui.components.frostedBackdrop
 import com.example.ui.theme.ExpenseTheme
 import com.example.ui.viewmodel.MainUiState
 
@@ -59,7 +60,12 @@ fun TrashScreen(
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
-                .background(MaterialTheme.colorScheme.background)
+                .frostedBackdrop(
+                    baseColor = MaterialTheme.colorScheme.background,
+                    mintGlow = ext.backdropGlowMint,
+                    iceGlow = ext.backdropGlowIce,
+                    violetGlow = ext.backdropGlowViolet
+                )
                 .padding(padding),
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)

@@ -57,11 +57,19 @@ object SmsParser {
         RegexOption.IGNORE_CASE
     )
     private val debitVerbRegex = Regex(
-        """\b(debited|spent|paid|sent|withdrawn|wdl|deducted|purchase(?:d)?|charged|auto[\s-]?debit(?:ed)?|dr\s+for|transferred|trf\s+to|billed)\b""",
+        """\b(debited|amt\s+debited|spent|paid|sent|withdrawn|wdl|w/d|deducted|purchase(?:d)?|charged|auto[\s-]?debit(?:ed)?|dr\.?\s+(?:for|to|from|by)|upi/dr|imps/dr|neft\s+dr|to\s+transfer|chq\s+paid|transferred|trf\s+to|billed)\b""",
         RegexOption.IGNORE_CASE
     )
     private val creditVerbRegex = Regex(
-        """\b(credited|received|deposited|refund(?:ed)?|reversed|reversal|cr\s+by|payment\s+received)\b""",
+        """\b(credited|amt\s+credited|received|deposited|chq\s+dep|refund(?:ed)?|reversed|reversal|cashback\s+credited|upi/cr|imps/cr|neft\s+cr|rtgs\s+cr|by\s+transfer|cr\.?\s+(?:by|for|to|from)|payment\s+received|credited\s+back|money\s+received)\b""",
+        RegexOption.IGNORE_CASE
+    )
+    private val strongDebitPhraseRegex = Regex(
+        """\b(has\s+been\s+debited|is\s+debited|was\s+debited|debited\s+(?:by|from|for|with)|spent\s+(?:rs\.?|inr|₹)?|purchase\s+of|withdrawn\s+from|auto[\s-]?debited|upi/dr|imps/dr|neft\s+dr|to\s+transfer|sent\s+(?:rs\.?|inr|₹))\b""",
+        RegexOption.IGNORE_CASE
+    )
+    private val strongCreditPhraseRegex = Regex(
+        """\b(has\s+been\s+credited|is\s+credited|was\s+credited|credited\s+(?:by|with|to|into)|received\s+(?:a\s+)?(?:payment|rs\.?|inr|₹)|payment\s+of\s+(?:rs\.?|inr|₹)?[0-9,.]+\s+(?:has\s+been\s+)?received|refund\s+of|cashback\s+of|credited\s+back|upi/cr|imps/cr|neft\s+cr|rtgs\s+cr|by\s+transfer|deposited\s+(?:in|to|into))\b""",
         RegexOption.IGNORE_CASE
     )
     private val amountRegex = Regex(
@@ -69,11 +77,15 @@ object SmsParser {
         RegexOption.IGNORE_CASE
     )
     private val amountAfterVerbRegex = Regex(
-        """(?:debited|credited|spent|paid|withdrawn|received|refund(?:ed)?|sent|deducted|charged)\s+(?:by|for|with|of|rs\.?|inr|₹)?\s*(?:rs\.?|inr|₹)?\s*([0-9][0-9,]*(?:\.[0-9]{1,2})?)""",
+        """(?:debited|credited|spent|paid|withdrawn|received|refund(?:ed)?|sent|deducted|charged|purchase|payment|deposited|cashback)\s+(?:by|for|with|of|amt|amount|rs\.?|inr|₹)?\s*(?:rs\.?|inr|₹)?\s*([0-9][0-9,]*(?:\.[0-9]{1,2})?)""",
+        RegexOption.IGNORE_CASE
+    )
+    private val balanceContextBeforeRegex = Regex(
+        """(?:avl\.?\s*bal|avail(?:able)?\s*bal|bal(?:ance)?|avl\.?\s*lmt|avail(?:able)?\s*limit|credit\s*limit|total\s*lmt|clear\s*bal|closing\s*bal|outstanding|min\.?\s*due|total\s*due)[:\s.-]*$""",
         RegexOption.IGNORE_CASE
     )
     private val accountSuffixRegex = Regex(
-        """(?:a/c|acct|account|card(?:\s+ending)?|xx|x{2,}|\*{2,})\s*(?:no\.?)?\s*[x*]*(\d{3,4})\b""",
+        """(?:a/c|acct|account|card(?:\s+ending)?|xx|x{2,}|\*{2,})\s*(?:no\.?|ending|with)?\s*[x*]*(\d{3,4})\b""",
         RegexOption.IGNORE_CASE
     )
     private val refRegex = Regex(
@@ -160,17 +172,17 @@ object SmsParser {
             return null
         }
 
-        val isDebit = debitVerbRegex.containsMatchIn(lower)
-        val isCredit = creditVerbRegex.containsMatchIn(lower)
+        val rawDebit = debitVerbRegex.containsMatchIn(lower)
+        val rawCredit = creditVerbRegex.containsMatchIn(lower)
+        if (!rawDebit && !rawCredit) return null
+
+        val (isDebit, isCredit) = resolveDirection(lower, rawDebit, rawCredit)
         if (!isDebit && !isCredit) return null
 
         if (balanceOnlyRegex.containsMatchIn(lower) && !isDebit && !isCredit) return null
 
-        // Special case: "spent Rs.X on card ... credited back" -> prefer credit/reversal;
-        // "payment of Rs.X received towards card" -> credit side of card bill payment
-        val amountStr = amountRegex.find(text)?.groupValues?.getOrNull(1)
-            ?: amountAfterVerbRegex.find(text)?.groupValues?.getOrNull(1)
-            ?: return null
+        // Extract the PRIMARY transaction amount — never grab Available Balance or Credit Limit!
+        val amountStr = extractTransactionAmount(text) ?: return null
 
         val amountMinor = CurrencyFormatter.parseRupeesToMinorUnits(amountStr) ?: return null
         if (amountMinor <= 0L) return null
@@ -225,6 +237,56 @@ object SmsParser {
             confidence = confidence,
             reviewReason = classification.reviewReason
         )
+    }
+
+    /**
+     * Disambiguates SMS messages that mention BOTH debit and credit words (for example:
+     * "Rs.2,500 debited from A/c XX4821 towards Credit Card bill",
+     * "Rs.500 spent ... Rs.25 cashback credited", or
+     * "Refund of Rs.420 credited for failed purchase").
+     */
+    private fun resolveDirection(lower: String, rawDebit: Boolean, rawCredit: Boolean): Pair<Boolean, Boolean> {
+        if (rawDebit && !rawCredit) return true to false
+        if (rawCredit && !rawDebit) return false to true
+
+        // Both matched: check strong unambiguous banking phrases first
+        val strongDr = strongDebitPhraseRegex.find(lower)
+        val strongCr = strongCreditPhraseRegex.find(lower)
+        return when {
+            strongDr != null && strongCr == null -> true to false
+            strongCr != null && strongDr == null -> false to true
+            strongDr != null && strongCr != null -> {
+                // Reversal/refund phrases mentioning the original debit are CREDITS
+                if (lower.contains("credited back") || lower.contains("refund of") || lower.contains("has been reversed")) {
+                    false to true
+                } else if (strongDr.range.first < strongCr.range.first) {
+                    true to false
+                } else {
+                    false to true
+                }
+            }
+            // Credit card payment received vs bank account debited
+            lower.contains("payment received") -> false to true
+            lower.contains("debited") -> true to false
+            lower.contains("credited") -> false to true
+            else -> rawDebit to rawCredit
+        }
+    }
+
+    /**
+     * Picks the true transaction amount, ignoring numbers preceded by "Avl Bal", "Credit Limit",
+     * "Outstanding", "Min Due", or "Total Due".
+     */
+    private fun extractTransactionAmount(text: String): String? {
+        val candidates = amountRegex.findAll(text).toList()
+        val nonBalance = candidates.firstOrNull { match ->
+            val prefixStart = (match.range.first - 28).coerceAtLeast(0)
+            val prefix = text.substring(prefixStart, match.range.first)
+            !balanceContextBeforeRegex.containsMatchIn(prefix)
+        }
+        if (nonBalance != null) return nonBalance.groupValues.getOrNull(1)
+        return amountAfterVerbRegex.find(text)?.groupValues?.getOrNull(1)
+            ?: candidates.firstOrNull()?.groupValues?.getOrNull(1)
     }
 
     private fun buildAccountLabel(bankLabel: String, suffix: String?, accountType: AccountType): String {

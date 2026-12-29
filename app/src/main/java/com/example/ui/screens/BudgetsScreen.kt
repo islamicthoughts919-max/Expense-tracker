@@ -48,6 +48,7 @@ import com.example.ui.components.EmptyStatePanel
 import com.example.ui.components.SectionHeader
 import com.example.ui.components.VaultCard
 import com.example.ui.components.colorForKey
+import com.example.ui.components.frostedBackdrop
 import com.example.ui.theme.ExpenseTheme
 import com.example.ui.viewmodel.MainUiState
 import java.util.Calendar
@@ -73,7 +74,12 @@ fun BudgetsScreen(
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background),
+            .frostedBackdrop(
+                baseColor = MaterialTheme.colorScheme.background,
+                mintGlow = ext.backdropGlowMint,
+                iceGlow = ext.backdropGlowIce,
+                violetGlow = ext.backdropGlowViolet
+            ),
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 104.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {

@@ -1,6 +1,8 @@
 package com.example.ui.components
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,7 +20,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -28,6 +32,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -39,6 +44,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -50,6 +56,7 @@ import com.example.domain.CurrencyFormatter
 import com.example.domain.SimilarMatch
 import com.example.domain.SimilarTransactionMatcher
 import com.example.ui.theme.ExpenseTheme
+import java.util.UUID
 
 data class QuickCategoryChoice(
     val type: TransactionType,
@@ -61,7 +68,7 @@ data class QuickCategoryChoice(
 
 /**
  * Simple one-tap bottom sheet to categorize an unclear transaction (or re-categorize any transaction)
- * without forcing the user through a long edit form.
+ * with inline category/subcategory creation and editing right while assigning.
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -70,7 +77,8 @@ fun QuickCategorizeSheet(
     categories: List<CategoryEntity>,
     onApply: (QuickCategoryChoice) -> Unit,
     onOpenFullEdit: () -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    onSaveCategory: ((CategoryEntity) -> Unit)? = null
 ) {
     val ext = ExpenseTheme.extended
     val initialType = runCatching { TransactionType.valueOf(transaction.transactionType) }.getOrDefault(TransactionType.EXPENSE)
@@ -78,6 +86,10 @@ fun QuickCategorizeSheet(
     var selectedCategoryId by remember { mutableStateOf(transaction.categoryId) }
     var selectedSubcategoryId by remember { mutableStateOf(transaction.subcategoryId) }
     var rememberRule by remember { mutableStateOf(true) }
+    var editCategoriesMode by remember { mutableStateOf(false) }
+
+    // Inline create / edit category dialog state
+    var dialogTarget by remember { mutableStateOf<CategoryDialogMode?>(null) }
 
     val suggestedPattern = remember(transaction.id) {
         SimilarTransactionMatcher.extractSuggestedRulePattern(
@@ -176,7 +188,32 @@ fun QuickCategorizeSheet(
             }
 
             if (!selectedType.hidesSpendingCategory && selectedType != TransactionType.INCOME) {
-                Text("Category", style = MaterialTheme.typography.titleSmall)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Category", style = MaterialTheme.typography.titleSmall)
+                    if (onSaveCategory != null) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            TextButton(
+                                onClick = { editCategoriesMode = !editCategoriesMode },
+                                modifier = Modifier.testTag("quick_toggle_edit_cat")
+                            ) {
+                                Icon(Icons.Rounded.Edit, contentDescription = null, modifier = Modifier.size(15.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text(if (editCategoriesMode) "Done editing" else "Edit")
+                            }
+                        }
+                    }
+                }
+                if (editCategoriesMode) {
+                    Text(
+                        text = "Tap any category or subcategory below to rename or customize it.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp)
@@ -185,13 +222,17 @@ fun QuickCategorizeSheet(
                         FilterChip(
                             selected = selectedCategoryId == cat.id,
                             onClick = {
-                                selectedCategoryId = cat.id
-                                selectedSubcategoryId = null
+                                if (editCategoriesMode && onSaveCategory != null) {
+                                    dialogTarget = CategoryDialogMode.Edit(cat)
+                                } else {
+                                    selectedCategoryId = cat.id
+                                    selectedSubcategoryId = null
+                                }
                             },
                             label = { Text(cat.name) },
                             leadingIcon = {
                                 Icon(
-                                    imageVector = iconForKey(cat.iconKey),
+                                    imageVector = if (editCategoriesMode) Icons.Rounded.Edit else iconForKey(cat.iconKey),
                                     contentDescription = null,
                                     tint = colorForKey(cat.colorKey),
                                     modifier = Modifier.size(16.dp)
@@ -200,9 +241,20 @@ fun QuickCategorizeSheet(
                             modifier = Modifier.testTag("quick_cat_${cat.id}")
                         )
                     }
+                    if (onSaveCategory != null) {
+                        FilterChip(
+                            selected = false,
+                            onClick = { dialogTarget = CategoryDialogMode.Create(parentId = null) },
+                            label = { Text("New") },
+                            leadingIcon = {
+                                Icon(Icons.Rounded.Add, contentDescription = "New category", modifier = Modifier.size(16.dp))
+                            },
+                            modifier = Modifier.testTag("quick_new_category_chip")
+                        )
+                    }
                 }
 
-                if (subCategories.isNotEmpty()) {
+                if (selectedCategoryId != null && (subCategories.isNotEmpty() || onSaveCategory != null)) {
                     Text("Subcategory (optional)", style = MaterialTheme.typography.titleSmall)
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -212,9 +264,33 @@ fun QuickCategorizeSheet(
                             FilterChip(
                                 selected = selectedSubcategoryId == sub.id,
                                 onClick = {
-                                    selectedSubcategoryId = if (selectedSubcategoryId == sub.id) null else sub.id
+                                    if (editCategoriesMode && onSaveCategory != null) {
+                                        dialogTarget = CategoryDialogMode.Edit(sub)
+                                    } else {
+                                        selectedSubcategoryId = if (selectedSubcategoryId == sub.id) null else sub.id
+                                    }
                                 },
-                                label = { Text(sub.name) }
+                                label = { Text(sub.name) },
+                                leadingIcon = if (editCategoriesMode) {
+                                    {
+                                        Icon(
+                                            Icons.Rounded.Edit,
+                                            contentDescription = "Edit ${sub.name}",
+                                            modifier = Modifier.size(14.dp)
+                                        )
+                                    }
+                                } else null
+                            )
+                        }
+                        if (onSaveCategory != null && selectedCategoryId != null) {
+                            FilterChip(
+                                selected = false,
+                                onClick = { dialogTarget = CategoryDialogMode.Create(parentId = selectedCategoryId) },
+                                label = { Text("Add sub") },
+                                leadingIcon = {
+                                    Icon(Icons.Rounded.Add, contentDescription = "New subcategory", modifier = Modifier.size(15.dp))
+                                },
+                                modifier = Modifier.testTag("quick_new_subcategory_chip")
                             )
                         }
                     }
@@ -291,6 +367,166 @@ fun QuickCategorizeSheet(
             }
         }
     }
+
+    dialogTarget?.let { mode ->
+        if (onSaveCategory != null) {
+            CategoryQuickEditDialog(
+                mode = mode,
+                nextSortOrder = categories.size + 1,
+                onSave = { saved ->
+                    onSaveCategory(saved)
+                    if (saved.parentCategoryId == null) {
+                        selectedCategoryId = saved.id
+                        selectedSubcategoryId = null
+                    } else {
+                        selectedCategoryId = saved.parentCategoryId
+                        selectedSubcategoryId = saved.id
+                    }
+                    editCategoriesMode = false
+                    dialogTarget = null
+                },
+                onDismiss = { dialogTarget = null }
+            )
+        }
+    }
+}
+
+sealed interface CategoryDialogMode {
+    data class Create(val parentId: String?) : CategoryDialogMode
+    data class Edit(val existing: CategoryEntity) : CategoryDialogMode
+}
+
+/**
+ * Reusable inline dialog to create or rename/customize a category or subcategory
+ * right while assigning a transaction (no navigation away required).
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun CategoryQuickEditDialog(
+    mode: CategoryDialogMode,
+    nextSortOrder: Int,
+    onSave: (CategoryEntity) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val existing = (mode as? CategoryDialogMode.Edit)?.existing
+    val isSub = (mode is CategoryDialogMode.Create && mode.parentId != null) ||
+        (existing?.parentCategoryId != null)
+    var name by remember(mode) { mutableStateOf(existing?.name.orEmpty()) }
+    var colorKey by remember(mode) { mutableStateOf(existing?.colorKey ?: "emerald") }
+    var iconKey by remember(mode) { mutableStateOf(existing?.iconKey ?: if (isSub) "category" else "receipt_long") }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Text(
+                when {
+                    existing != null -> "Edit ${if (isSub) "subcategory" else "category"}"
+                    isSub -> "New subcategory"
+                    else -> "New category"
+                },
+                fontWeight = FontWeight.Bold
+            )
+        },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    label = { Text(if (isSub) "Subcategory name" else "Category name") },
+                    singleLine = true,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("inline_category_name_input")
+                )
+                Text("Color", style = MaterialTheme.typography.labelLarge)
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    AvailableColorKeys.take(10).forEach { ck ->
+                        val selected = ck == colorKey
+                        Box(
+                            modifier = Modifier
+                                .size(30.dp)
+                                .clip(CircleShape)
+                                .background(colorForKey(ck))
+                                .then(
+                                    if (selected) Modifier.border(2.5.dp, MaterialTheme.colorScheme.onSurface, CircleShape)
+                                    else Modifier
+                                )
+                                .clickable { colorKey = ck }
+                        )
+                    }
+                }
+                Text("Icon", style = MaterialTheme.typography.labelLarge)
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    AvailableIconKeys.take(18).forEach { ik ->
+                        val selected = ik == iconKey
+                        Box(
+                            modifier = Modifier
+                                .size(36.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(
+                                    if (selected) colorForKey(colorKey).copy(alpha = 0.24f)
+                                    else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)
+                                )
+                                .border(
+                                    width = if (selected) 1.5.dp else 0.dp,
+                                    color = if (selected) colorForKey(colorKey) else Color.Transparent,
+                                    shape = RoundedCornerShape(10.dp)
+                                )
+                                .clickable { iconKey = ik },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = iconForKey(ik),
+                                contentDescription = ik,
+                                tint = if (selected) colorForKey(colorKey) else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                enabled = name.trim().isNotEmpty(),
+                onClick = {
+                    val trimmed = name.trim()
+                    val entity = if (existing != null) {
+                        existing.copy(name = trimmed, colorKey = colorKey, iconKey = iconKey)
+                    } else {
+                        val prefix = if (isSub) "sub_" else "cat_"
+                        CategoryEntity(
+                            id = "${prefix}${UUID.randomUUID().toString().take(8)}",
+                            name = trimmed,
+                            parentCategoryId = (mode as CategoryDialogMode.Create).parentId,
+                            iconKey = iconKey,
+                            colorKey = colorKey,
+                            sortOrder = nextSortOrder,
+                            isArchived = false,
+                            isSystemDefault = false
+                        )
+                    }
+                    onSave(entity)
+                },
+                modifier = Modifier.testTag("inline_category_save_button")
+            ) {
+                Text(if (existing != null) "Save" else "Create")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+        }
+    )
 }
 
 /**

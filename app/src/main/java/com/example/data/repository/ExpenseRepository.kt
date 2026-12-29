@@ -264,6 +264,14 @@ class ExpenseRepository(private val db: ExpenseDatabase) {
                     changeOrigin = ChangeOrigin.USER.name
                 )
             )
+            // Immediately check if this new manual entry completes a self-transfer or card-bill pair
+            val allActive = db.transactionDao().getAllActive().toMutableList()
+            val allSources = db.sourceDao().getAll()
+            val refMap = allSources.groupBy { it.transactionId }
+                .mapValues { (_, list) -> list.map { it.sourceReferenceNumber }.filter { it.isNotBlank() }.toSet() }
+            val overridesByTxn = db.fieldOverrideDao().getAll().groupBy { it.transactionId }
+                .mapValues { (_, list) -> list.filter { it.isUserOverridden }.map { it.fieldName }.toSet() }
+            pairCrossAccountSelfTransfers(allActive, refMap, overridesByTxn, now)
         }
         return id
     }
@@ -968,10 +976,17 @@ class ExpenseRepository(private val db: ExpenseDatabase) {
             val a = txns[i]
             if (a.id in alreadyLinked || a.isDeleted) continue
             val aType = runCatching { TransactionType.valueOf(a.transactionType) }.getOrNull() ?: continue
-            val aIsDebit = aType in setOf(TransactionType.EXPENSE, TransactionType.TRANSFER, TransactionType.SELF_TRANSFER, TransactionType.CARD_BILL_PAYMENT)
+            val aIsDebit = aType in setOf(
+                TransactionType.EXPENSE,
+                TransactionType.TRANSFER,
+                TransactionType.SELF_TRANSFER,
+                TransactionType.CARD_BILL_PAYMENT
+            )
             if (!aIsDebit) continue
 
-            val matchIdx = txns.indexOfFirst { b ->
+            // Find the CLOSEST valid credit leg from a distinct account
+            val candidates = txns.indices.filter { j ->
+                val b = txns[j]
                 b.id != a.id &&
                     b.id !in alreadyLinked &&
                     TransactionClassifier.isSelfTransferPair(
@@ -981,7 +996,15 @@ class ExpenseRepository(private val db: ExpenseDatabase) {
                         creditRefs = refMap[b.id].orEmpty()
                     )
             }
-            if (matchIdx < 0) continue
+            if (candidates.isEmpty()) continue
+            val matchIdx = candidates.minByOrNull { j ->
+                val b = txns[j]
+                val sharedRef = refMap[a.id].orEmpty().any { r ->
+                    r.length >= 6 && refMap[b.id].orEmpty().any { cr -> cr.equals(r, ignoreCase = true) }
+                }
+                val diff = kotlin.math.abs(a.transactionAt - b.transactionAt)
+                if (sharedRef) diff else diff + 10_000_000_000L
+            } ?: continue
 
             val b = txns[matchIdx]
             val aLocked = overridesByTxn[a.id].orEmpty()
@@ -990,10 +1013,12 @@ class ExpenseRepository(private val db: ExpenseDatabase) {
 
             val isCardPayment = a.accountType == AccountType.CREDIT_CARD.name || b.accountType == AccountType.CREDIT_CARD.name
             val targetType = if (isCardPayment) TransactionType.CARD_BILL_PAYMENT else TransactionType.SELF_TRANSFER
+            val fromLabel = a.accountLabel.ifBlank { "Account" }
+            val toLabel = b.accountLabel.ifBlank { "Account" }
             val pairTitle = if (isCardPayment) {
-                "Card Bill Payment • ${a.accountLabel} → ${b.accountLabel}"
+                "Card Bill Payment • $fromLabel → $toLabel"
             } else {
-                "Self Transfer • ${a.accountLabel} → ${b.accountLabel}"
+                "Self Transfer • $fromLabel → $toLabel"
             }
 
             val updatedA = a.copy(
@@ -1003,7 +1028,7 @@ class ExpenseRepository(private val db: ExpenseDatabase) {
                 merchantDisplayName = if ("merchantDisplayName" in aLocked) a.merchantDisplayName else pairTitle,
                 merchantType = MerchantType.BANK.name,
                 purchaseChannel = PurchaseChannel.NOT_APPLICABLE.name,
-                counterpartyAccount = b.accountLabel,
+                counterpartyAccount = toLabel,
                 linkedTransferTxnId = b.id,
                 reviewStatus = ReviewStatus.CONFIRMED.name,
                 reviewReason = null,
@@ -1016,7 +1041,7 @@ class ExpenseRepository(private val db: ExpenseDatabase) {
                 merchantDisplayName = if ("merchantDisplayName" in bLocked) b.merchantDisplayName else pairTitle,
                 merchantType = MerchantType.BANK.name,
                 purchaseChannel = PurchaseChannel.NOT_APPLICABLE.name,
-                counterpartyAccount = a.accountLabel,
+                counterpartyAccount = fromLabel,
                 linkedTransferTxnId = a.id,
                 reviewStatus = ReviewStatus.CONFIRMED.name,
                 reviewReason = null,
@@ -1149,8 +1174,14 @@ class ExpenseRepository(private val db: ExpenseDatabase) {
                     )
                 )
                 existingTxns.add(entity)
+                if (row.reference.isNotBlank()) {
+                    refMap[id] = setOf(row.reference)
+                }
                 created++
             }
+            val overridesByTxn = db.fieldOverrideDao().getAll().groupBy { it.transactionId }
+                .mapValues { (_, list) -> list.filter { it.isUserOverridden }.map { it.fieldName }.toSet() }
+            pairCrossAccountSelfTransfers(existingTxns, refMap, overridesByTxn, now)
         }
         return IngestResult(created = created, matched = matched, duplicatesIgnored = skipped)
     }

@@ -55,6 +55,7 @@ import com.example.ui.components.AvailableColorKeys
 import com.example.ui.components.AvailableIconKeys
 import com.example.ui.components.VaultCard
 import com.example.ui.components.colorForKey
+import com.example.ui.components.frostedBackdrop
 import com.example.ui.components.iconForKey
 import com.example.ui.theme.ExpenseTheme
 import com.example.ui.viewmodel.MainUiState
@@ -101,7 +102,12 @@ fun CategoriesScreen(
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
-                .background(MaterialTheme.colorScheme.background)
+                .frostedBackdrop(
+                    baseColor = MaterialTheme.colorScheme.background,
+                    mintGlow = ExpenseTheme.extended.backdropGlowMint,
+                    iceGlow = ExpenseTheme.extended.backdropGlowIce,
+                    violetGlow = ExpenseTheme.extended.backdropGlowViolet
+                )
                 .padding(padding),
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
