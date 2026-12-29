@@ -1,0 +1,758 @@
+package com.example.data.repository
+
+import androidx.room.withTransaction
+import com.example.data.db.BudgetEntity
+import com.example.data.db.CategoryEntity
+import com.example.data.db.DefaultData
+import com.example.data.db.ExpenseDatabase
+import com.example.data.db.FieldOverrideEntity
+import com.example.data.db.IgnoredSourceEntity
+import com.example.data.db.MerchantRuleEntity
+import com.example.data.db.SplitAllocationEntity
+import com.example.data.db.SyncLogEntity
+import com.example.data.db.SyncStateEntity
+import com.example.data.db.TransactionEditHistoryEntity
+import com.example.data.db.TransactionEntity
+import com.example.data.db.TransactionSourceEntity
+import com.example.data.model.ChangeOrigin
+import com.example.data.model.MerchantType
+import com.example.data.model.PaymentMethod
+import com.example.data.model.PurchaseChannel
+import com.example.data.model.ReviewStatus
+import com.example.data.model.SourceType
+import com.example.data.model.TransactionType
+import com.example.domain.BackupCrypto
+import com.example.domain.CsvPreviewRow
+import com.example.domain.DuplicateMatcher
+import com.example.domain.LocalBackupSnapshot
+import com.example.domain.MatchOutcome
+import com.example.domain.ParsedSmsCandidate
+import kotlinx.coroutines.flow.Flow
+import java.util.UUID
+
+data class IngestResult(
+    val created: Int = 0,
+    val matched: Int = 0,
+    val duplicatesIgnored: Int = 0,
+    val needsReview: Int = 0,
+    val skippedIgnored: Int = 0
+)
+
+class ExpenseRepository(private val db: ExpenseDatabase) {
+    val activeTransactions: Flow<List<TransactionEntity>> = db.transactionDao().observeActive()
+    val deletedTransactions: Flow<List<TransactionEntity>> = db.transactionDao().observeDeleted()
+    val categories: Flow<List<CategoryEntity>> = db.categoryDao().observeAll()
+    val merchantRules: Flow<List<MerchantRuleEntity>> = db.merchantRuleDao().observeAll()
+    val syncStates: Flow<List<SyncStateEntity>> = db.syncDao().observeStates()
+    val syncLogs: Flow<List<SyncLogEntity>> = db.syncDao().observeLogs()
+    val allSplits: Flow<List<SplitAllocationEntity>> = db.splitDao().observeAll()
+    val budgets: Flow<List<BudgetEntity>> = db.budgetDao().observeAll()
+    val ignoredSources: Flow<List<IgnoredSourceEntity>> = db.ignoredSourceDao().observeAll()
+
+    fun observeTransaction(id: String): Flow<TransactionEntity?> = db.transactionDao().observeById(id)
+    fun observeSources(txnId: String): Flow<List<TransactionSourceEntity>> = db.sourceDao().observeForTransaction(txnId)
+    fun observeOverrides(txnId: String): Flow<List<FieldOverrideEntity>> = db.fieldOverrideDao().observeForTransaction(txnId)
+    fun observeEditHistory(txnId: String): Flow<List<TransactionEditHistoryEntity>> = db.editHistoryDao().observeForTransaction(txnId)
+    fun observeSplits(txnId: String): Flow<List<SplitAllocationEntity>> = db.splitDao().observeForTransaction(txnId)
+
+    suspend fun ensureDefaultsSeeded() {
+        db.withTransaction {
+            if (db.categoryDao().getAll().isEmpty()) {
+                db.categoryDao().upsertAll(DefaultData.defaultCategories())
+            }
+            if (db.merchantRuleDao().getAll().isEmpty()) {
+                db.merchantRuleDao().upsertAll(DefaultData.defaultMerchantRules())
+            }
+            if (db.syncDao().getAllStates().isEmpty()) {
+                DefaultData.defaultSyncStates().forEach { db.syncDao().upsertState(it) }
+            }
+            if (db.budgetDao().getAll().isEmpty()) {
+                DefaultData.defaultBudgets().forEach { db.budgetDao().upsert(it) }
+            }
+        }
+    }
+
+    suspend fun loadSampleData() {
+        val seed = DefaultData.generateSampleSeed()
+        db.withTransaction {
+            db.transactionDao().upsertAll(seed.transactions)
+            db.sourceDao().upsertAll(seed.sources)
+            db.splitDao().upsertAll(seed.splits)
+            db.fieldOverrideDao().upsertAll(seed.overrides)
+        }
+    }
+
+    suspend fun removeSampleData() {
+        db.transactionDao().deleteSampleData()
+    }
+
+    suspend fun createManualTransaction(
+        amountMinorUnits: Long,
+        type: TransactionType,
+        categoryId: String?,
+        subcategoryId: String?,
+        merchantName: String,
+        merchantType: MerchantType,
+        channel: PurchaseChannel,
+        paymentMethod: PaymentMethod,
+        accountLabel: String,
+        transactionAt: Long,
+        description: String,
+        notes: String,
+        tagsCsv: String
+    ): String {
+        val now = System.currentTimeMillis()
+        val id = "txn_${UUID.randomUUID().toString().take(12)}"
+        val entity = TransactionEntity(
+            id = id,
+            amountMinorUnits = amountMinorUnits,
+            transactionType = type.name,
+            categoryId = categoryId,
+            subcategoryId = subcategoryId,
+            merchantDisplayName = merchantName.ifBlank { "Manual Entry" },
+            merchantType = merchantType.name,
+            purchaseChannel = channel.name,
+            paymentMethod = paymentMethod.name,
+            accountLabel = accountLabel.trim(),
+            transactionAt = transactionAt,
+            detectedAt = now,
+            description = description.trim(),
+            notes = notes.trim(),
+            tagsCsv = tagsCsv.trim(),
+            primarySource = SourceType.MANUAL.name,
+            reviewStatus = ReviewStatus.CONFIRMED.name,
+            parseConfidence = 1f,
+            createdAt = now,
+            updatedAt = now
+        )
+        db.withTransaction {
+            db.transactionDao().upsert(entity)
+            db.editHistoryDao().insert(
+                TransactionEditHistoryEntity(
+                    id = "hist_${UUID.randomUUID().toString().take(10)}",
+                    transactionId = id,
+                    fieldName = "created",
+                    oldValue = "",
+                    newValue = "${type.label} ${entity.merchantDisplayName}",
+                    changedAt = now,
+                    changeOrigin = ChangeOrigin.USER.name
+                )
+            )
+        }
+        return id
+    }
+
+    /**
+     * Saves manual edits to an existing transaction, records field-level override provenance
+     * so future syncs NEVER overwrite user corrections, and appends edit history entries.
+     */
+    suspend fun updateTransactionWithOverrides(
+        updated: TransactionEntity,
+        createRuleForMerchant: Boolean = false
+    ) {
+        val now = System.currentTimeMillis()
+        db.withTransaction {
+            val old = db.transactionDao().getById(updated.id) ?: return@withTransaction
+            val existingOverrides = db.fieldOverrideDao().getForTransaction(updated.id).associateBy { it.fieldName }
+
+            val trackedFields = listOf(
+                Triple("amountMinorUnits", old.amountMinorUnits.toString(), updated.amountMinorUnits.toString()),
+                Triple("transactionType", old.transactionType, updated.transactionType),
+                Triple("categoryId", old.categoryId.orEmpty(), updated.categoryId.orEmpty()),
+                Triple("subcategoryId", old.subcategoryId.orEmpty(), updated.subcategoryId.orEmpty()),
+                Triple("merchantDisplayName", old.merchantDisplayName, updated.merchantDisplayName),
+                Triple("merchantType", old.merchantType, updated.merchantType),
+                Triple("purchaseChannel", old.purchaseChannel, updated.purchaseChannel),
+                Triple("paymentMethod", old.paymentMethod, updated.paymentMethod),
+                Triple("accountLabel", old.accountLabel, updated.accountLabel),
+                Triple("transactionAt", old.transactionAt.toString(), updated.transactionAt.toString()),
+                Triple("description", old.description, updated.description),
+                Triple("notes", old.notes, updated.notes),
+                Triple("tagsCsv", old.tagsCsv, updated.tagsCsv)
+            )
+
+            val historyToInsert = mutableListOf<TransactionEditHistoryEntity>()
+            val overridesToUpsert = mutableListOf<FieldOverrideEntity>()
+
+            for ((field, oldVal, newVal) in trackedFields) {
+                if (oldVal != newVal) {
+                    val prevOv = existingOverrides[field]
+                    val detectedOriginal = prevOv?.detectedValue ?: oldVal
+                    overridesToUpsert.add(
+                        FieldOverrideEntity(
+                            transactionId = updated.id,
+                            fieldName = field,
+                            detectedValue = detectedOriginal,
+                            currentValue = newVal,
+                            isUserOverridden = true,
+                            pendingSourceValue = prevOv?.pendingSourceValue,
+                            lastChangedAt = now,
+                            changeOrigin = ChangeOrigin.USER.name
+                        )
+                    )
+                    historyToInsert.add(
+                        TransactionEditHistoryEntity(
+                            id = "hist_${UUID.randomUUID().toString().take(10)}",
+                            transactionId = updated.id,
+                            fieldName = field,
+                            oldValue = oldVal,
+                            newValue = newVal,
+                            changedAt = now,
+                            changeOrigin = ChangeOrigin.USER.name
+                        )
+                    )
+                }
+            }
+
+            db.transactionDao().upsert(updated.copy(updatedAt = now, reviewStatus = ReviewStatus.CONFIRMED.name, reviewReason = null))
+            if (overridesToUpsert.isNotEmpty()) db.fieldOverrideDao().upsertAll(overridesToUpsert)
+            if (historyToInsert.isNotEmpty()) db.editHistoryDao().insertAll(historyToInsert)
+
+            // If parent amount changed and splits existed, check if still valid; clear splits if mismatch to avoid bad math
+            val existingSplits = db.splitDao().getForTransaction(updated.id)
+            if (existingSplits.isNotEmpty() && existingSplits.sumOf { it.amountMinorUnits } != updated.amountMinorUnits) {
+                db.splitDao().deleteForTransaction(updated.id)
+            }
+
+            if (createRuleForMerchant && updated.merchantDisplayName.isNotBlank()) {
+                val pattern = updated.merchantDisplayName.trim().uppercase().take(24)
+                db.merchantRuleDao().upsert(
+                    MerchantRuleEntity(
+                        id = "rule_${UUID.randomUUID().toString().take(10)}",
+                        matchPattern = pattern,
+                        canonicalMerchantName = updated.merchantDisplayName.trim(),
+                        categoryId = updated.categoryId,
+                        subcategoryId = updated.subcategoryId,
+                        merchantType = updated.merchantType,
+                        purchaseChannel = updated.purchaseChannel,
+                        paymentMethod = updated.paymentMethod.takeIf { it != PaymentMethod.UNKNOWN.name },
+                        enabled = true,
+                        createdAt = now
+                    )
+                )
+            }
+        }
+    }
+
+    suspend fun revertFieldToDetected(transactionId: String, fieldName: String) {
+        val now = System.currentTimeMillis()
+        db.withTransaction {
+            val txn = db.transactionDao().getById(transactionId) ?: return@withTransaction
+            val ov = db.fieldOverrideDao().getForTransaction(transactionId).firstOrNull { it.fieldName == fieldName } ?: return@withTransaction
+            val restoredVal = ov.detectedValue
+            val patched = applyFieldValue(txn, fieldName, restoredVal).copy(updatedAt = now)
+            db.transactionDao().upsert(patched)
+            db.fieldOverrideDao().deleteField(transactionId, fieldName)
+            db.editHistoryDao().insert(
+                TransactionEditHistoryEntity(
+                    id = "hist_${UUID.randomUUID().toString().take(10)}",
+                    transactionId = transactionId,
+                    fieldName = fieldName,
+                    oldValue = ov.currentValue,
+                    newValue = restoredVal,
+                    changedAt = now,
+                    changeOrigin = ChangeOrigin.DETECTED.name
+                )
+            )
+        }
+    }
+
+    suspend fun revertAllToDetected(transactionId: String) {
+        val overrides = db.fieldOverrideDao().getForTransaction(transactionId)
+        for (ov in overrides) {
+            revertFieldToDetected(transactionId, ov.fieldName)
+        }
+    }
+
+    private fun applyFieldValue(txn: TransactionEntity, fieldName: String, value: String): TransactionEntity {
+        return when (fieldName) {
+            "amountMinorUnits" -> value.toLongOrNull()?.let { txn.copy(amountMinorUnits = it) } ?: txn
+            "transactionType" -> txn.copy(transactionType = value)
+            "categoryId" -> txn.copy(categoryId = value.ifBlank { null })
+            "subcategoryId" -> txn.copy(subcategoryId = value.ifBlank { null })
+            "merchantDisplayName" -> txn.copy(merchantDisplayName = value)
+            "merchantType" -> txn.copy(merchantType = value)
+            "purchaseChannel" -> txn.copy(purchaseChannel = value)
+            "paymentMethod" -> txn.copy(paymentMethod = value)
+            "accountLabel" -> txn.copy(accountLabel = value)
+            "transactionAt" -> value.toLongOrNull()?.let { txn.copy(transactionAt = it) } ?: txn
+            "description" -> txn.copy(description = value)
+            "notes" -> txn.copy(notes = value)
+            "tagsCsv" -> txn.copy(tagsCsv = value)
+            else -> txn
+        }
+    }
+
+    suspend fun confirmReviewItem(transactionId: String) {
+        val txn = db.transactionDao().getById(transactionId) ?: return
+        db.transactionDao().upsert(
+            txn.copy(
+                reviewStatus = ReviewStatus.CONFIRMED.name,
+                reviewReason = null,
+                duplicateCandidateOfId = null,
+                updatedAt = System.currentTimeMillis()
+            )
+        )
+    }
+
+    suspend fun mergeDuplicateInto(duplicateTxnId: String, targetTxnId: String) {
+        db.withTransaction {
+            val dupSources = db.sourceDao().getAll().filter { it.transactionId == duplicateTxnId }
+            dupSources.forEach { src ->
+                db.sourceDao().upsert(src.copy(transactionId = targetTxnId))
+            }
+            db.transactionDao().hardDelete(duplicateTxnId)
+        }
+    }
+
+    suspend fun markNotTransactionAndIgnore(transactionId: String) {
+        val now = System.currentTimeMillis()
+        db.withTransaction {
+            val txn = db.transactionDao().getById(transactionId) ?: return@withTransaction
+            val sources = db.sourceDao().getAll().filter { it.transactionId == transactionId }
+            sources.forEach { src ->
+                db.ignoredSourceDao().upsert(
+                    IgnoredSourceEntity(
+                        sourceType = src.sourceType,
+                        sourceItemId = src.sourceItemId,
+                        reason = "Marked not a transaction",
+                        senderOrLabel = src.sourceSenderOrLabel,
+                        snippet = src.sourceDescriptionSnippet,
+                        ignoredAt = now
+                    )
+                )
+            }
+            db.transactionDao().upsert(
+                txn.copy(
+                    reviewStatus = ReviewStatus.IGNORED.name,
+                    isExcludedFromAnalytics = true,
+                    updatedAt = now
+                )
+            )
+        }
+    }
+
+    suspend fun toggleExcludeFromAnalytics(transactionId: String) {
+        val txn = db.transactionDao().getById(transactionId) ?: return
+        db.transactionDao().upsert(
+            txn.copy(
+                isExcludedFromAnalytics = !txn.isExcludedFromAnalytics,
+                updatedAt = System.currentTimeMillis()
+            )
+        )
+    }
+
+    suspend fun softDeleteTransaction(transactionId: String) {
+        db.withTransaction {
+            val sources = db.sourceDao().getAll().filter { it.transactionId == transactionId }
+            sources.forEach { src ->
+                // Add tombstone so future sync does not silently recreate deleted record
+                db.ignoredSourceDao().upsert(
+                    IgnoredSourceEntity(
+                        sourceType = src.sourceType,
+                        sourceItemId = src.sourceItemId,
+                        reason = "Transaction deleted",
+                        senderOrLabel = src.sourceSenderOrLabel,
+                        snippet = src.sourceDescriptionSnippet
+                    )
+                )
+            }
+            db.transactionDao().softDelete(transactionId)
+        }
+    }
+
+    suspend fun restoreTransaction(transactionId: String) {
+        db.withTransaction {
+            val sources = db.sourceDao().getAll().filter { it.transactionId == transactionId }
+            sources.forEach { src -> db.ignoredSourceDao().remove(src.sourceType, src.sourceItemId) }
+            db.transactionDao().restore(transactionId)
+        }
+    }
+
+    suspend fun permanentlyDeleteTransaction(transactionId: String) {
+        db.withTransaction {
+            db.splitDao().deleteForTransaction(transactionId)
+            db.fieldOverrideDao().deleteForTransaction(transactionId)
+            db.editHistoryDao().deleteForTransaction(transactionId)
+            db.sourceDao().deleteForTransaction(transactionId)
+            db.transactionDao().hardDelete(transactionId)
+        }
+    }
+
+    suspend fun removeIgnoredSource(sourceType: String, sourceItemId: String) {
+        db.ignoredSourceDao().remove(sourceType, sourceItemId)
+    }
+
+    /**
+     * Validates sum(splits) == parent transaction amount before saving.
+     */
+    suspend fun saveSplits(transactionId: String, lines: List<SplitAllocationEntity>): Result<Unit> {
+        val txn = db.transactionDao().getById(transactionId)
+            ?: return Result.failure(IllegalArgumentException("Transaction not found"))
+        if (lines.isEmpty()) {
+            db.splitDao().deleteForTransaction(transactionId)
+            return Result.success(Unit)
+        }
+        val total = lines.sumOf { it.amountMinorUnits }
+        if (total != txn.amountMinorUnits) {
+            return Result.failure(IllegalArgumentException("Split total must equal transaction amount"))
+        }
+        if (lines.any { it.amountMinorUnits <= 0L }) {
+            return Result.failure(IllegalArgumentException("Every split line must be greater than zero"))
+        }
+        db.withTransaction {
+            db.splitDao().deleteForTransaction(transactionId)
+            db.splitDao().upsertAll(lines)
+        }
+        return Result.success(Unit)
+    }
+
+    // Category Management
+    suspend fun upsertCategory(category: CategoryEntity) {
+        db.categoryDao().upsert(category.copy(updatedAt = System.currentTimeMillis()))
+    }
+
+    suspend fun archiveCategory(categoryId: String, archived: Boolean) {
+        val existing = db.categoryDao().getById(categoryId) ?: return
+        db.categoryDao().upsert(existing.copy(isArchived = archived, updatedAt = System.currentTimeMillis()))
+    }
+
+    suspend fun mergeCategories(fromCategoryId: String, targetCategoryId: String) {
+        if (fromCategoryId == targetCategoryId) return
+        db.withTransaction {
+            db.transactionDao().reassignCategory(fromCategoryId, targetCategoryId)
+            db.splitDao().reassignCategory(fromCategoryId, targetCategoryId)
+            db.categoryDao().reparentChildren(fromCategoryId, targetCategoryId)
+            db.budgetDao().deleteByCategory(fromCategoryId)
+            db.categoryDao().deleteById(fromCategoryId)
+        }
+    }
+
+    suspend fun deleteCategoryWithReassign(categoryId: String, targetCategoryId: String) {
+        db.withTransaction {
+            db.transactionDao().reassignCategory(categoryId, targetCategoryId)
+            db.transactionDao().clearSubcategory(categoryId)
+            db.splitDao().reassignCategory(categoryId, targetCategoryId)
+            db.categoryDao().reparentChildren(categoryId, null)
+            db.budgetDao().deleteByCategory(categoryId)
+            db.categoryDao().deleteById(categoryId)
+        }
+    }
+
+    suspend fun moveCategoryOrder(categoriesOrdered: List<CategoryEntity>) {
+        db.withTransaction {
+            categoriesOrdered.forEachIndexed { idx, cat ->
+                db.categoryDao().upsert(cat.copy(sortOrder = idx + 1, updatedAt = System.currentTimeMillis()))
+            }
+        }
+    }
+
+    // Merchant Rules
+    suspend fun upsertRule(rule: MerchantRuleEntity) = db.merchantRuleDao().upsert(rule)
+    suspend fun deleteRule(id: String) = db.merchantRuleDao().deleteById(id)
+
+    // Budgets
+    suspend fun upsertBudget(budget: BudgetEntity) = db.budgetDao().upsert(budget)
+    suspend fun deleteBudget(categoryId: String) = db.budgetDao().deleteByCategory(categoryId)
+
+    /**
+     * Ingests parsed SMS candidates idempotently:
+     * - skips ignored/deleted tombstones
+     * - skips already-ingested source IDs (preserving manual overrides!)
+     * - applies enabled merchant rules
+     * - runs weighted duplicate matching across sources
+     */
+    suspend fun ingestSmsCandidates(candidates: List<ParsedSmsCandidate>): IngestResult {
+        var created = 0
+        var matched = 0
+        var ignoredDup = 0
+        var needsReview = 0
+        var skippedIgnored = 0
+        val now = System.currentTimeMillis()
+
+        db.withTransaction {
+            val rules = db.merchantRuleDao().getEnabled()
+            val existingTxns = db.transactionDao().getAllActive().toMutableList()
+            val allSources = db.sourceDao().getAll()
+            val refMap = allSources.groupBy { it.transactionId }
+                .mapValues { (_, list) -> list.map { it.sourceReferenceNumber }.filter { it.isNotBlank() }.toSet() }
+                .toMutableMap()
+
+            for (c in candidates) {
+                if (db.ignoredSourceDao().isIgnored(SourceType.SMS.name, c.sourceItemId)) {
+                    skippedIgnored++
+                    continue
+                }
+                val existingSrc = db.sourceDao().findBySource(SourceType.SMS.name, c.sourceItemId)
+                if (existingSrc != null) {
+                    // Already imported — NEVER overwrite user-overridden fields!
+                    ignoredDup++
+                    continue
+                }
+
+                // Apply merchant rule if matched
+                val matchedRule = rules.firstOrNull { rule ->
+                    (rule.sourceConstraint == null || rule.sourceConstraint == SourceType.SMS.name) &&
+                        (c.merchantDisplayName.contains(rule.matchPattern, ignoreCase = true) ||
+                            c.snippet.contains(rule.matchPattern, ignoreCase = true))
+                }
+
+                val resolvedMerchant = matchedRule?.canonicalMerchantName ?: c.merchantDisplayName
+                val resolvedCategory = matchedRule?.categoryId ?: guessCategoryId(c)
+                val resolvedSubcat = matchedRule?.subcategoryId
+                val resolvedMerchantType = matchedRule?.merchantType ?: c.merchantType.name
+                val resolvedChannel = matchedRule?.purchaseChannel ?: c.purchaseChannel.name
+                val resolvedPayment = matchedRule?.paymentMethod ?: c.paymentMethod.name
+
+                val dupCheck = DuplicateMatcher.findBestMatch(
+                    amountMinorUnits = c.amountMinorUnits,
+                    currencyCode = "INR",
+                    transactionAt = c.timestampMillis,
+                    merchantName = resolvedMerchant,
+                    referenceNumber = c.referenceNumber,
+                    accountLabel = c.accountLabel,
+                    existingTransactions = existingTxns,
+                    existingReferences = refMap
+                )
+
+                when (dupCheck.outcome) {
+                    MatchOutcome.EXACT_MATCH -> {
+                        val targetId = dupCheck.existingTransactionId!!
+                        db.sourceDao().upsert(
+                            TransactionSourceEntity(
+                                id = "src_${UUID.randomUUID().toString().take(12)}",
+                                transactionId = targetId,
+                                sourceType = SourceType.SMS.name,
+                                sourceItemId = c.sourceItemId,
+                                sourceTimestamp = c.timestampMillis,
+                                sourceSenderOrLabel = c.sender,
+                                sourceDescriptionSnippet = c.snippet,
+                                sourceReferenceNumber = c.referenceNumber,
+                                parseConfidence = c.confidence
+                            )
+                        )
+                        matched++
+                    }
+                    MatchOutcome.LIKELY_MATCH, MatchOutcome.NO_MATCH -> {
+                        val isDupCandidate = dupCheck.outcome == MatchOutcome.LIKELY_MATCH
+                        val shouldReview = isDupCandidate || c.reviewReason != null || c.confidence < 0.72f
+                        val newId = "txn_${UUID.randomUUID().toString().take(12)}"
+                        val entity = TransactionEntity(
+                            id = newId,
+                            amountMinorUnits = c.amountMinorUnits,
+                            transactionType = c.transactionType.name,
+                            categoryId = resolvedCategory,
+                            subcategoryId = resolvedSubcat,
+                            merchantDisplayName = resolvedMerchant,
+                            merchantType = resolvedMerchantType,
+                            purchaseChannel = resolvedChannel,
+                            paymentMethod = resolvedPayment,
+                            accountLabel = c.accountLabel,
+                            transactionAt = c.timestampMillis,
+                            detectedAt = now,
+                            description = c.snippet,
+                            primarySource = SourceType.SMS.name,
+                            reviewStatus = when {
+                                isDupCandidate -> ReviewStatus.DUPLICATE_CANDIDATE.name
+                                shouldReview -> ReviewStatus.NEEDS_REVIEW.name
+                                else -> ReviewStatus.CONFIRMED.name
+                            },
+                            reviewReason = if (isDupCandidate) dupCheck.reason else c.reviewReason,
+                            parseConfidence = c.confidence,
+                            duplicateCandidateOfId = if (isDupCandidate) dupCheck.existingTransactionId else null,
+                            isSampleData = false,
+                            createdAt = now,
+                            updatedAt = now
+                        )
+                        db.transactionDao().upsert(entity)
+                        db.sourceDao().upsert(
+                            TransactionSourceEntity(
+                                id = "src_${UUID.randomUUID().toString().take(12)}",
+                                transactionId = newId,
+                                sourceType = SourceType.SMS.name,
+                                sourceItemId = c.sourceItemId,
+                                sourceTimestamp = c.timestampMillis,
+                                sourceSenderOrLabel = c.sender,
+                                sourceDescriptionSnippet = c.snippet,
+                                sourceReferenceNumber = c.referenceNumber,
+                                parseConfidence = c.confidence
+                            )
+                        )
+                        existingTxns.add(entity)
+                        if (c.referenceNumber.isNotBlank()) {
+                            refMap[newId] = setOf(c.referenceNumber)
+                        }
+                        created++
+                        if (shouldReview) needsReview++
+                    }
+                }
+            }
+        }
+        return IngestResult(created, matched, ignoredDup, needsReview, skippedIgnored)
+    }
+
+    suspend fun importCsvRows(rows: List<CsvPreviewRow>): IngestResult {
+        var created = 0
+        var matched = 0
+        var skipped = 0
+        val now = System.currentTimeMillis()
+
+        db.withTransaction {
+            val rules = db.merchantRuleDao().getEnabled()
+            val existingTxns = db.transactionDao().getAllActive().toMutableList()
+            val allSources = db.sourceDao().getAll()
+            val refMap = allSources.groupBy { it.transactionId }
+                .mapValues { (_, list) -> list.map { it.sourceReferenceNumber }.filter { it.isNotBlank() }.toSet() }
+                .toMutableMap()
+
+            for (row in rows) {
+                if (db.sourceDao().findBySource(SourceType.STATEMENT.name, row.sourceRowId) != null ||
+                    db.ignoredSourceDao().isIgnored(SourceType.STATEMENT.name, row.sourceRowId)
+                ) {
+                    skipped++
+                    continue
+                }
+                val dup = DuplicateMatcher.findBestMatch(
+                    amountMinorUnits = row.amountMinorUnits,
+                    currencyCode = "INR",
+                    transactionAt = row.dateMillis,
+                    merchantName = row.description,
+                    referenceNumber = row.reference,
+                    accountLabel = "",
+                    existingTransactions = existingTxns,
+                    existingReferences = refMap
+                )
+                if (dup.outcome == MatchOutcome.EXACT_MATCH && dup.existingTransactionId != null) {
+                    db.sourceDao().upsert(
+                        TransactionSourceEntity(
+                            id = "src_${UUID.randomUUID().toString().take(12)}",
+                            transactionId = dup.existingTransactionId,
+                            sourceType = SourceType.STATEMENT.name,
+                            sourceItemId = row.sourceRowId,
+                            sourceTimestamp = row.dateMillis,
+                            sourceSenderOrLabel = "CSV Statement",
+                            sourceDescriptionSnippet = row.description,
+                            sourceReferenceNumber = row.reference
+                        )
+                    )
+                    matched++
+                    continue
+                }
+
+                val rule = rules.firstOrNull { row.description.contains(it.matchPattern, ignoreCase = true) }
+                val id = "txn_${UUID.randomUUID().toString().take(12)}"
+                val entity = TransactionEntity(
+                    id = id,
+                    amountMinorUnits = row.amountMinorUnits,
+                    transactionType = row.type.name,
+                    categoryId = rule?.categoryId ?: if (row.type == TransactionType.INCOME) "cat_income" else "cat_misc",
+                    subcategoryId = rule?.subcategoryId,
+                    merchantDisplayName = rule?.canonicalMerchantName ?: row.description.take(40),
+                    merchantType = rule?.merchantType ?: MerchantType.UNKNOWN.name,
+                    purchaseChannel = rule?.purchaseChannel ?: row.channel.name,
+                    paymentMethod = rule?.paymentMethod ?: row.paymentMethod.name,
+                    transactionAt = row.dateMillis,
+                    detectedAt = now,
+                    description = row.description,
+                    primarySource = SourceType.STATEMENT.name,
+                    reviewStatus = if (dup.outcome == MatchOutcome.LIKELY_MATCH) ReviewStatus.DUPLICATE_CANDIDATE.name else ReviewStatus.NEEDS_REVIEW.name,
+                    reviewReason = if (dup.outcome == MatchOutcome.LIKELY_MATCH) dup.reason else "Imported from CSV statement",
+                    duplicateCandidateOfId = if (dup.outcome == MatchOutcome.LIKELY_MATCH) dup.existingTransactionId else null,
+                    createdAt = now,
+                    updatedAt = now
+                )
+                db.transactionDao().upsert(entity)
+                db.sourceDao().upsert(
+                    TransactionSourceEntity(
+                        id = "src_${UUID.randomUUID().toString().take(12)}",
+                        transactionId = id,
+                        sourceType = SourceType.STATEMENT.name,
+                        sourceItemId = row.sourceRowId,
+                        sourceTimestamp = row.dateMillis,
+                        sourceSenderOrLabel = "CSV Statement",
+                        sourceDescriptionSnippet = row.description,
+                        sourceReferenceNumber = row.reference
+                    )
+                )
+                existingTxns.add(entity)
+                created++
+            }
+        }
+        return IngestResult(created = created, matched = matched, duplicatesIgnored = skipped)
+    }
+
+    private fun guessCategoryId(c: ParsedSmsCandidate): String = when (c.transactionType) {
+        TransactionType.INCOME -> "cat_income"
+        TransactionType.FEE -> "cat_financial"
+        TransactionType.TRANSFER, TransactionType.CASH_WITHDRAWAL -> "cat_financial"
+        else -> when (c.merchantType) {
+            MerchantType.SUPERMARKET -> "cat_groceries"
+            MerchantType.RESTAURANT, MerchantType.FOOD_DELIVERY -> "cat_food"
+            MerchantType.MARKETPLACE, MerchantType.STORE -> "cat_shopping"
+            MerchantType.FUEL_STATION, MerchantType.TRANSPORT_PROVIDER -> "cat_transport"
+            MerchantType.UTILITY_PROVIDER -> "cat_bills"
+            MerchantType.PHARMACY -> "cat_health"
+            MerchantType.SUBSCRIPTION -> "cat_entertainment"
+            else -> "cat_misc"
+        }
+    }
+
+    suspend fun exportCsv(): String {
+        val txns = db.transactionDao().getAllActive()
+        val cats = db.categoryDao().getAll().associate { it.id to it.name }
+        return BackupCrypto.buildCsvExport(txns, cats)
+    }
+
+    suspend fun exportEncryptedBackup(): String {
+        val snapshot = LocalBackupSnapshot(
+            exportedAt = System.currentTimeMillis(),
+            transactions = db.transactionDao().getAllIncludingDeleted(),
+            sources = db.sourceDao().getAll(),
+            overrides = db.fieldOverrideDao().getAll(),
+            categories = db.categoryDao().getAll(),
+            rules = db.merchantRuleDao().getAll(),
+            splits = db.splitDao().getAll(),
+            history = db.editHistoryDao().getAll(),
+            ignoredSources = db.ignoredSourceDao().getAll(),
+            budgets = db.budgetDao().getAll()
+        )
+        return BackupCrypto.encryptBackup(snapshot)
+    }
+
+    suspend fun restoreEncryptedBackup(encoded: String): Int {
+        val snapshot = BackupCrypto.decryptBackup(encoded)
+        db.withTransaction {
+            db.categoryDao().upsertAll(snapshot.categories)
+            db.merchantRuleDao().upsertAll(snapshot.rules)
+            db.transactionDao().upsertAll(snapshot.transactions)
+            db.sourceDao().upsertAll(snapshot.sources)
+            db.fieldOverrideDao().upsertAll(snapshot.overrides)
+            db.splitDao().upsertAll(snapshot.splits)
+            snapshot.budgets.forEach { db.budgetDao().upsert(it) }
+        }
+        return snapshot.transactions.size
+    }
+
+    suspend fun clearSyncLogs() = db.syncDao().clearLogs()
+
+    suspend fun deleteAllUserData(keepCategoriesAndRules: Boolean = true) {
+        db.withTransaction {
+            db.splitDao().deleteAll()
+            db.fieldOverrideDao().deleteAll()
+            db.editHistoryDao().deleteAll()
+            db.sourceDao().deleteAll()
+            db.ignoredSourceDao().deleteAll()
+            db.transactionDao().deleteAll()
+            db.syncDao().clearLogs()
+            db.syncDao().deleteAllStates()
+            DefaultData.defaultSyncStates().forEach { db.syncDao().upsertState(it) }
+            if (!keepCategoriesAndRules) {
+                db.categoryDao().deleteAll()
+                db.merchantRuleDao().deleteAll()
+                db.budgetDao().deleteAll()
+                db.categoryDao().upsertAll(DefaultData.defaultCategories())
+                db.merchantRuleDao().upsertAll(DefaultData.defaultMerchantRules())
+            }
+        }
+    }
+}

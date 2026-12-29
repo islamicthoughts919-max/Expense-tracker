@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Subtle shadow plate -->
+    <path
+        android:fillColor="#33000000"
+        android:pathData="M31,37c0,-4.4 3.6,-8 8,-8h34c4.4,0 8,3.6 8,8v36c0,4.4 -3.6,8 -8,8H39c-4.4,0 -8,-3.6 -8,-8V37z" />
+    <!-- Primary layered ledger card -->
+    <path
+        android:fillColor="#1A2434"
+        android:strokeColor="#22C594"
+        android:strokeWidth="2.4"
+        android:pathData="M29,34c0,-4.4 3.6,-8 8,-8h34c4.4,0 8,3.6 8,8v36c0,4.4 -3.6,8 -8,8H37c-4.4,0 -8,-3.6 -8,-8V34z" />
+    <!-- Top emerald accent bar -->
+    <path
+        android:fillColor="#22C594"
+        android:pathData="M39,35h30a2.5,2.5 0 0,1 0,5H39a2.5,2.5 0 0,1 0,-5z" />
+    <!-- Bold Rupee-inspired ledger glyph -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M43,45h22v3.6h-6.8c0.9,1.1 1.5,2.4 1.7,3.9H65v3.3h-5.1c-0.6,4.5 -4.1,7.5 -9.5,7.9L59,72h-5.8l-9.2,-9.2v-3.2h4.2c4.2,0 6.7,-1.5 7.3,-3.8H43v-3.3h12.3c-0.6,-2.3 -2.7,-3.9 -6.8,-3.9H43V45z" />
+    <!-- Small golden pulse dot -->
+    <path
+        android:fillColor="#F4B44B"
+        android:pathData="M67,37.5a3,3 0 1,0 6,0a3,3 0 1,0 -6,0z" />
+</vector>

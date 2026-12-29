@@ -1,0 +1,6 @@
+{
+  "name": "ExpenseLens",
+  "description": "Private local-first personal expense intelligence ledger with SMS detection, incremental sync, analytics, and full manual control.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
