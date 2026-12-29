@@ -131,10 +131,16 @@ fun SyncCenterScreen(
             item {
                 val status = runCatching { SyncStatus.valueOf(smsState?.lastStatus ?: SyncStatus.PERMISSION_REQUIRED.name) }
                     .getOrDefault(SyncStatus.PERMISSION_REQUIRED)
-                val statusColor = when (status) {
-                    SyncStatus.SUCCESS -> ext.income
-                    SyncStatus.FAILED -> ext.expense
-                    SyncStatus.PERMISSION_REQUIRED -> ext.warning
+                val statusLabel = when {
+                    status == SyncStatus.IDLE && smsState?.isEnabled == true && state.hasSmsPermission -> "Ready to sync"
+                    status == SyncStatus.PERMISSION_REQUIRED && state.hasSmsPermission -> "Ready to sync"
+                    else -> status.label
+                }
+                val statusColor = when {
+                    statusLabel == "Ready to sync" -> ext.income
+                    status == SyncStatus.SUCCESS -> ext.income
+                    status == SyncStatus.FAILED -> ext.expense
+                    status == SyncStatus.PERMISSION_REQUIRED -> ext.warning
                     else -> ext.transfer
                 }
                 VaultCard {
@@ -143,7 +149,7 @@ fun SyncCenterScreen(
                         Spacer(Modifier.width(10.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text("SMS Inbox", style = MaterialTheme.typography.titleMedium)
-                            StatusPill(label = status.label, color = statusColor)
+                            StatusPill(label = statusLabel, color = statusColor)
                         }
                         Switch(
                             checked = smsState?.isEnabled == true && state.hasSmsPermission,

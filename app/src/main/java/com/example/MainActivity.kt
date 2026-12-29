@@ -12,6 +12,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.ui.navigation.ExpenseLensRoot
@@ -26,6 +28,10 @@ class MainActivity : ComponentActivity() {
         setContent {
             val vm: ExpenseViewModel = viewModel()
             val state by vm.uiState.collectAsStateWithLifecycle()
+
+            LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+                vm.refreshSmsPermissionStatus()
+            }
 
             ExpenseLensTheme(themeMode = state.preferences.themeMode) {
                 when {

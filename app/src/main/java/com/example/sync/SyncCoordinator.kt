@@ -35,16 +35,55 @@ class SyncCoordinator(
 ) {
     private val overlapWindowMs = 5 * 60_000L
 
+    suspend fun reconcileSmsPermissionState(hasPermission: Boolean) {
+        val current = db.syncDao().getState(SourceType.SMS.name)
+            ?: SyncStateEntity(sourceType = SourceType.SMS.name)
+        when {
+            hasPermission && !current.isEnabled &&
+                (current.lastStatus == SyncStatus.PERMISSION_REQUIRED.name || current.lastError != "Disabled by user") -> {
+                db.syncDao().upsertState(
+                    current.copy(
+                        isEnabled = true,
+                        lastStatus = SyncStatus.IDLE.name,
+                        lastError = null
+                    )
+                )
+            }
+            hasPermission && current.lastStatus == SyncStatus.PERMISSION_REQUIRED.name -> {
+                db.syncDao().upsertState(
+                    current.copy(
+                        lastStatus = SyncStatus.IDLE.name,
+                        lastError = null
+                    )
+                )
+            }
+            !hasPermission && current.isEnabled -> {
+                db.syncDao().upsertState(
+                    current.copy(
+                        lastStatus = SyncStatus.PERMISSION_REQUIRED.name,
+                        lastError = "SMS permission required to scan bank alerts"
+                    )
+                )
+            }
+        }
+    }
+
     suspend fun setSourceEnabled(sourceType: SourceType, enabled: Boolean) {
         val current = db.syncDao().getState(sourceType.name) ?: SyncStateEntity(sourceType = sourceType.name)
         val status = when {
             sourceType == SourceType.SMS && enabled && !smsReader.hasSmsPermission() -> SyncStatus.PERMISSION_REQUIRED
+            sourceType == SourceType.SMS && enabled && current.lastStatus == SyncStatus.PERMISSION_REQUIRED.name -> SyncStatus.IDLE
             sourceType == SourceType.GMAIL && !enabled -> SyncStatus.NOT_CONNECTED
             sourceType == SourceType.GMAIL && enabled -> SyncStatus.NOT_CONNECTED // Requires real OAuth client config
             !enabled -> SyncStatus.IDLE
             else -> runCatching { SyncStatus.valueOf(current.lastStatus) }.getOrDefault(SyncStatus.IDLE)
         }
-        db.syncDao().upsertState(current.copy(isEnabled = enabled, lastStatus = status.name))
+        val err = when {
+            sourceType == SourceType.SMS && enabled && smsReader.hasSmsPermission() -> null
+            sourceType == SourceType.SMS && !enabled -> "Disabled by user"
+            else -> current.lastError
+        }
+        db.syncDao().upsertState(current.copy(isEnabled = enabled, lastStatus = status.name, lastError = err))
     }
 
     suspend fun runSync(trigger: SyncTrigger): SyncSummary {
@@ -70,12 +109,25 @@ class SyncCoordinator(
     }
 
     private suspend fun syncSms(
-        current: SyncStateEntity,
+        rawCurrent: SyncStateEntity,
         trigger: SyncTrigger,
         initialRange: InitialImportRange
     ): Pair<SyncStatus, String> {
+        val hasPerm = smsReader.hasSmsPermission()
+        val current = if (
+            hasPerm &&
+            !rawCurrent.isEnabled &&
+            (rawCurrent.lastStatus == SyncStatus.PERMISSION_REQUIRED.name || rawCurrent.lastError != "Disabled by user")
+        ) {
+            rawCurrent.copy(isEnabled = true, lastStatus = SyncStatus.IDLE.name, lastError = null).also {
+                db.syncDao().upsertState(it)
+            }
+        } else {
+            rawCurrent
+        }
+
         if (!current.isEnabled) {
-            return SyncStatus.IDLE to "disabled"
+            return SyncStatus.IDLE to "paused"
         }
         val startedAt = System.currentTimeMillis()
         if (!smsReader.hasSmsPermission()) {

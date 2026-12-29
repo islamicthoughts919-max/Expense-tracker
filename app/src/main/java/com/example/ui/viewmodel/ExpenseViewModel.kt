@@ -169,6 +169,9 @@ class ExpenseViewModel(application: Application) : AndroidViewModel(application)
     init {
         viewModelScope.launch {
             repo.ensureDefaultsSeeded()
+            val hasPerm = smsReader.hasSmsPermission()
+            _hasSmsPerm.value = hasPerm
+            syncCoordinator.reconcileSmsPermissionState(hasPerm)
             val p = prefs.preferencesFlow.first()
             SyncWorker.schedule(getApplication(), p.autoSyncEnabled, p.syncInterval)
             _initialized.value = true
@@ -183,7 +186,11 @@ class ExpenseViewModel(application: Application) : AndroidViewModel(application)
     fun observeSplits(id: String) = repo.observeSplits(id)
 
     fun refreshSmsPermissionStatus() {
-        _hasSmsPerm.value = smsReader.hasSmsPermission()
+        val granted = smsReader.hasSmsPermission()
+        _hasSmsPerm.value = granted
+        viewModelScope.launch {
+            syncCoordinator.reconcileSmsPermissionState(granted)
+        }
     }
 
     // Onboarding
@@ -495,7 +502,9 @@ class ExpenseViewModel(application: Application) : AndroidViewModel(application)
         viewModelScope.launch {
             _isSyncing.value = true
             try {
-                refreshSmsPermissionStatus()
+                val granted = smsReader.hasSmsPermission()
+                _hasSmsPerm.value = granted
+                syncCoordinator.reconcileSmsPermissionState(granted)
                 val summary = syncCoordinator.runSync(trigger)
                 _events.emit(SnackbarEvent.Message(summary.message))
             } finally {
